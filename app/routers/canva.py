@@ -5,21 +5,24 @@ The forms open in a modal that loads them (app.js data-dialog-load). A saved for
 reloads the Documents page with a toast; a form with errors comes back into the modal.
 """
 
+import json
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import ValidationError
 from sqlmodel import Session
-from starlette.datastructures import FormData
+from starlette.datastructures import FormData, UploadFile
 
 from app.db import get_session
 from app.models import Application, ExternalDocument, User
 from app.models.external_document import KINDS
 from app.schemas.profile import form_errors
 from app.security import limiter, read_limited_form
-from app.services import application_service, canva_service, undo_service
+from app.services import application_service, canva_service, sent_pdf_service, undo_service
 from app.services.auth_service import require_user
+from app.services.pdf_service import attachment
 from app.templating import is_htmx, set_flash, templates
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -254,3 +257,116 @@ def delete(request: Request, session: DbSession, user: RequiredUser, document_id
         raise HTTPException(status_code=409) from None
     token = undo_service.make_delete_token(user, copy_id)
     return reload_documents(request, f'"{short(title)}" removed from Unfurl.', token)
+
+
+# --- The sent PDF (M15a2, D-208) --------------------------------------------------------------
+
+
+@dataclass
+class PdfUpload:
+    """What came in with a PDF upload: the file, or a message saying why not."""
+
+    filename: str = ""
+    data: bytes = b""
+    error: str | None = None
+
+
+async def read_pdf_upload(request: Request) -> PdfUpload:
+    """The uploaded PDF, its size checked BEFORE the body is read (like the profile
+    photo): a request that is too big is answered without reading it. The CSRF check
+    takes the token from the htmx header, so it doesn't read the body either."""
+    length = request.headers.get("content-length", "")
+    if not (length.isascii() and length.isdigit()):
+        return PdfUpload(error=sent_pdf_service.UNREADABLE)
+    if int(length) > sent_pdf_service.MAX_REQUEST_BYTES:
+        return PdfUpload(error=sent_pdf_service.TOO_BIG)
+    form = await read_limited_form(request, max_fields=5, max_files=1)
+    upload = form.get("pdf")
+    if not isinstance(upload, UploadFile):
+        return PdfUpload(error=sent_pdf_service.UNREADABLE)
+    data = await upload.read(sent_pdf_service.MAX_BYTES + 1)
+    return PdfUpload(filename=upload.filename or "", data=data)
+
+
+def pdf_events(message: str, changed: bool) -> dict:
+    """The toast, and when something changed, the open application page reloads its
+    parts (D-076). htmx doesn't show 4xx answers, so a refused file is a toast too."""
+    events: dict = {"toast": {"message": message, "undo_url": "", "undo_token": ""}}
+    if changed:
+        events |= {"application-changed": True, "applications-changed": True}
+    return {"HX-Trigger": json.dumps(events)}
+
+
+@router.post("/canva/{document_id}/pdf")
+@limiter.limit("20/hour")
+def pdf_upload(
+    request: Request,
+    session: DbSession,
+    user: RequiredUser,
+    document_id: str,
+    upload: Annotated[PdfUpload, Depends(read_pdf_upload)],
+):
+    """Add or replace the PDF of a draft copy: the file the user sends (D-208)."""
+    document = canva_service.get_owned(session, user, document_id)
+    if document.is_locked:
+        raise HTTPException(status_code=409)
+    error = upload.error
+    if error is None:
+        try:
+            sent_pdf_service.check(upload.data, upload.filename)
+            sent_pdf_service.check_room(
+                session, user.id, len(upload.data), replacing=document.pdf_size or 0
+            )
+        except sent_pdf_service.PdfError as exc:
+            error = str(exc)
+    if error is not None:
+        return Response(status_code=204, headers=pdf_events(error, changed=False))
+
+    relative = sent_pdf_service.save(upload.data)
+    name = sent_pdf_service.display_name(upload.filename)
+    try:
+        old = canva_service.set_pdf(session, document, relative, name, len(upload.data))
+    except Exception:
+        # The file was written but the database didn't take it: remove it again.
+        sent_pdf_service.delete_file(relative)
+        raise
+    # The old file goes only after the new one is saved.
+    sent_pdf_service.delete_file(old)
+    return Response(status_code=204, headers=pdf_events(f"{name} added.", changed=True))
+
+
+@router.get("/canva/{document_id}/pdf")
+def pdf_download(session: DbSession, user: RequiredUser, document_id: str):
+    """The PDF of the user's own copy, always as a download: the browser never shows
+    it inline from this site (D-208)."""
+    document = canva_service.get_owned(session, user, document_id)
+    path = sent_pdf_service.file_of(document.pdf_path)
+    if path is None:
+        raise HTTPException(status_code=404)
+    name = document.pdf_name or "document.pdf"
+    ascii_name = name.encode("ascii", "ignore").decode() or "document.pdf"
+    ascii_name = "".join(c if c.isalnum() or c in "._- " else "_" for c in ascii_name)
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": attachment(ascii_name, name),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.delete("/canva/{document_id}/pdf")
+@limiter.limit("60/minute")
+def pdf_remove(request: Request, session: DbSession, user: RequiredUser, document_id: str):
+    """Remove the PDF of a draft copy (a sent one stays)."""
+    document = canva_service.get_owned(session, user, document_id)
+    if not document.pdf_path:
+        raise HTTPException(status_code=409)
+    try:
+        old = canva_service.remove_pdf(session, document)
+    except canva_service.DocumentLocked:
+        raise HTTPException(status_code=409) from None
+    sent_pdf_service.delete_file(old)
+    return Response(status_code=204, headers=pdf_events("PDF removed.", changed=True))

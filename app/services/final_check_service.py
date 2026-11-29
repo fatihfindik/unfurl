@@ -59,6 +59,66 @@ def run(
     return checks
 
 
+def run_canva(
+    application: Application, cv, letter, open_comments: int, today: dt.date
+) -> list[Check]:
+    """The checks in Canva mode (D-208): Unfurl can't read a Canva design, so it checks
+    what it knows: the copies are linked and the PDFs you send are added. `cv` and
+    `letter` are the application's Canva copies (ExternalDocument) or None.
+    `open_comments` is for Claude's review comments (M15b); 0 until then."""
+    prepare = f"/applications/{application.id}#prepare"
+    final = f"/applications/{application.id}#final-check"
+    checks = []
+    if cv is None:
+        checks.append(
+            Check("cv_linked", MISSING, "No CV for this job yet", "", prepare, "Link a Canva copy")
+        )
+    else:
+        checks.append(Check("cv_linked", OK, "A CV is ready", cv.title))
+        checks.append(_canva_pdf("cv_pdf", "CV", cv, final))
+    if letter is None:
+        checks.append(
+            Check(
+                "letter_linked",
+                WARN,
+                "No cover letter",
+                "Fine if the job doesn't ask for one.",
+                prepare,
+                "Link a Canva copy",
+            )
+        )
+    else:
+        checks.append(Check("letter_linked", OK, "A cover letter is ready", letter.title))
+        checks.append(_canva_pdf("letter_pdf", "Cover letter", letter, final))
+    if open_comments:
+        word = "comment" if open_comments == 1 else "comments"
+        checks.append(
+            Check(
+                "review_done",
+                WARN,
+                f"{open_comments} review {word} still open",
+                "Done or skipped on purpose?",
+                prepare,
+                "See the comments",
+            )
+        )
+    checks.append(_posting_open(application, today))
+    return checks
+
+
+def _canva_pdf(check_id: str, label: str, document, fix_url: str) -> Check:
+    if document.pdf_path:
+        return Check(check_id, OK, f"{label} PDF added", document.pdf_name or "")
+    return Check(
+        check_id,
+        WARN,
+        f"Add the {label.lower()} PDF you send",
+        "Download it from Canva and add it here: it is the record of what you sent.",
+        fix_url,
+        "Add the PDF",
+    )
+
+
 def summary(checks: list[Check]) -> tuple[int, int]:
     """(passed, total) for "Final check · 5 of 6 passed"."""
     return sum(check.status == OK for check in checks), len(checks)

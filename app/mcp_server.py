@@ -575,7 +575,12 @@ def _would_lock(session: Session, user: User, job: Application, status: str) -> 
     also Applied → Interview (a draft linked after applying stays a draft until then)."""
     if status not in applications.SENT_STATUSES or status == job.status:
         return False  # no move (only a restore at most), so nothing gets locked
-    for model, doc_id in ((CVDocument, job.cv_id), (CoverLetter, job.cover_letter_id)):
+    for model, doc_id in (
+        (CVDocument, job.cv_id),
+        (CoverLetter, job.cover_letter_id),
+        (ExternalDocument, job.canva_cv_id),  # Canva copies too (D-208)
+        (ExternalDocument, job.canva_letter_id),
+    ):
         doc = session.get(model, doc_id) if doc_id else None
         if doc is not None and doc.user_id == user.id and not doc.is_locked:
             return True
