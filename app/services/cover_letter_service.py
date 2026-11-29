@@ -311,6 +311,7 @@ def restore_letter(session: Session, user: User, payload: dict) -> CoverLetter:
             and application.user_id == user.id
             and application.cover_letter_id is None
             and application.status == "saved"
+            and not application.archived
         ):
             application.cover_letter_id = letter.id
             session.add(application)

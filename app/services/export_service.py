@@ -28,6 +28,7 @@ from app.models import (
     CVDocument,
     Education,
     Experience,
+    ExternalDocument,
     InterviewQuestion,
     InterviewStory,
     LanguageSkill,
@@ -53,7 +54,10 @@ BATCH = 200
 
 # Never in the file: secrets, internal state, and the owner (it's always the same user).
 # photo_path is where the file is stored; the photo itself is in "profile_photo".
-DROPPED_FIELDS = frozenset({"user_id", "password_hash", "session_version", "photo_path"})
+# pdf_path is where a sent PDF is stored on the server (D-208); never in the file.
+DROPPED_FIELDS = frozenset(
+    {"user_id", "password_hash", "session_version", "photo_path", "pdf_path"}
+)
 
 # Tables of a user that are not exported, and why.
 EXCLUDED_TABLES = {
@@ -80,6 +84,7 @@ SECTIONS = (
     Section("stories", Story, "profile"),
     Section("cvs", CVDocument, "user"),
     Section("cover_letters", CoverLetter, "user"),
+    Section("canva_documents", ExternalDocument, "user"),
     Section("applications", Application, "user"),
     Section("application_events", ApplicationEvent, "application"),
     Section("application_documents", ApplicationDocument, "user"),

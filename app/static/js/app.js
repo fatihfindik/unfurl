@@ -422,8 +422,10 @@ document.addEventListener("click", (event) => {
 // into "#<dialog id>-body". If loading fails (e.g. the goal was deleted in another
 // tab), the skeleton is still there: the modal closes and the server's toast says
 // why. The URLs are written by our templates; only the ones in LOADABLE_URL load.
-// Learning's forms, and on an application only the document drawer (D-166).
-const LOADABLE_URL = /^\/(learning\/|applications\/\d+\/drawer\?doc=(cv|cover_letter)$)/;
+// Learning's forms, the Canva document forms (D-207), and on an application only the
+// document drawer (D-166).
+const LOADABLE_URL =
+  /^\/(learning\/|canva\/(new(\?[a-z_]+=[A-Za-z0-9_]+(&[a-z_]+=[A-Za-z0-9_]+)*)?|\d+\/edit)$|applications\/\d+\/drawer\?doc=(cv|cover_letter)$)/;
 function openLoadedDialog(dialogId, url) {
   const dialog = document.getElementById(dialogId);
   const body = document.getElementById(`${dialogId}-body`);

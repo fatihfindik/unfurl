@@ -16,6 +16,9 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+DOCUMENT_SOURCES = ("unfurl", "canva")
+
+
 class User(SQLModel, table=True):
     # The table is named "user". That is a reserved word in Postgres;
     # SQLAlchemy quotes it automatically, so it works like any other name.
@@ -54,6 +57,10 @@ class User(SQLModel, table=True):
     # The language a new CV starts in (Settings › Documents, D-129). One of
     # app.models.cv.CV_LANGUAGES.
     default_doc_language: str = Field(default="en", max_length=2)
+
+    # Where the user's CVs and letters live (Settings › Documents, D-207): "unfurl"
+    # (the editors) or "canva" (Canva documents). One of DOCUMENT_SOURCES.
+    document_source: str = Field(default="unfurl", max_length=10)
 
     created_at: datetime = created_at_field()
     updated_at: datetime = updated_at_field()

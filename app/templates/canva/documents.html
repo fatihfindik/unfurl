@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% from "components/page_header.html" import page_header, page_width %}
+{% from "components/modal.html" import modal %}
+{% from "components/icons.html" import icon %}
+{% from "components/forms.html" import add_classes %}
+
+{% block title %}Documents{% endblock %}
+
+{#- Documents in Canva mode (SPEC §6.5, D-207; prototype in docs/prototype/README.md).
+    Unfurl keeps the link to each Canva design, never the design itself.
+    Context: masters ({kind: doc}), copies, applications ({id: app}), kind_filter,
+    kind_names, kind_words, status_of. -#}
+
+{#- A link to the design in Canva, in a new tab. The link is always rebuilt from the
+    design id (canva_service.canva_url), so it can only go to www.canva.com. -#}
+{% macro canva_link(document, label="Open in Canva") %}
+  <a href="{{ document.canva_url }}" target="_blank" rel="noopener noreferrer"
+     class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 text-[13px] font-semibold text-text no-underline hover:bg-muted">{{ label }} {{ icon("external") }}<span class="sr-only">(opens Canva in a new tab)</span></a>
+{% endmacro %}
+
+{% macro row_actions(document) %}
+  {%- if not document.is_locked %}
+    <button type="button" data-tooltip="Edit" data-dialog-load="canva-form" data-dialog-url="/canva/{{ document.id }}/edit"
+            class="inline-flex size-8 items-center justify-center rounded-md text-text-2 hover:bg-muted">{{ icon("edit") }}<span class="sr-only">Edit {{ document.title }}</span></button>
+    <button hx-disabled-elt="this" type="button" data-tooltip="Remove from Unfurl" hx-delete="/canva/{{ document.id }}" hx-swap="none"
+            class="inline-flex size-8 items-center justify-center rounded-md text-red-text hover:bg-red-bg">{{ icon("trash") }}<span class="sr-only">Remove {{ document.title }} from Unfurl</span></button>
+  {%- endif %}
+{% endmacro %}
+
+{% set badge_classes = {
+  "blue": "bg-blue-bg text-blue-text",
+  "green": "bg-green-bg text-green-text",
+  "muted": "bg-muted text-text-2",
+} %}
+
+{% block content %}
+  {% call page_header("Documents", subtitle="Your CVs and letters live in Canva. Unfurl keeps track of which copy went to which job.") %}
+    <button type="button" data-dialog-load="canva-form" data-dialog-url="/canva/new" class="{{ add_classes('page') }}">{{ icon("plus") }}Add Canva document</button>
+  {% endcall %}
+  <div class="flex w-full {{ page_width() }} flex-col gap-6 px-4 pt-5 pb-8 md:px-8">
+
+    <section aria-labelledby="masters-title" class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-baseline gap-x-2">
+        <h2 id="masters-title" class="m-0 text-xs font-bold uppercase tracking-wide text-text-3">Masters</h2>
+        <span class="text-xs text-text-3">The base you copy in Canva for each job</span>
+      </div>
+      <ul class="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
+        {%- for kind in ("cv", "cover_letter") %}
+          {%- set master = masters.get(kind) %}
+          {%- if master %}
+            <li class="flex flex-col gap-2 rounded-xl border border-border bg-surface p-4">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-accent-text">MASTER · {{ kind_names[kind] | upper }}</span>
+                <div class="flex items-center gap-1">{{ row_actions(master) }}</div>
+              </div>
+              <span class="break-words text-base font-bold">{{ master.title }}</span>
+              <span class="text-sm text-text-3">Added {{ master.created_at | time_ago }}</span>
+              <div class="flex flex-wrap items-center gap-2 pt-1">{{ canva_link(master) }}</div>
+            </li>
+          {%- else %}
+            <li class="flex flex-col items-start gap-3 rounded-xl border border-dashed border-border-strong bg-surface p-4">
+              <span class="text-xs font-bold text-text-3">MASTER · {{ kind_names[kind] | upper }}</span>
+              <p class="m-0 text-sm text-text-2">Add the link of your master {{ kind_words[kind] }} from Canva.</p>
+              <button type="button" data-dialog-load="canva-form" data-dialog-url="/canva/new?kind={{ kind }}&role=master"
+                      class="{{ add_classes('inline') }}">{{ icon("plus") }}Add master {{ kind_words[kind] }}</button>
+            </li>
+          {%- endif %}
+        {%- endfor %}
+      </ul>
+    </section>
+
+    <section aria-labelledby="copies-title" class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-baseline gap-x-2">
+          <h2 id="copies-title" class="m-0 text-xs font-bold uppercase tracking-wide text-text-3">Job copies</h2>
+          <span class="text-xs text-text-3">One copy per application</span>
+        </div>
+        <nav aria-label="Document type" class="flex gap-1 rounded-lg bg-muted p-1 text-sm font-semibold">
+          {%- for key, label in [("all", "All"), ("cv", "CV"), ("cover_letter", "Cover letter")] %}
+            <a href="/documents{{ '?kind=' ~ key if key != 'all' else '' }}"
+               {%- if kind_filter == key %} aria-current="page"{% endif %}
+               class="rounded-md px-3 py-1 no-underline {{ 'bg-surface text-text shadow-sm' if kind_filter == key else 'text-text-2 hover:text-text' }}">{{ label }}</a>
+          {%- endfor %}
+        </nav>
+      </div>
+      {%- if copies %}
+        <div class="overflow-x-auto rounded-xl border border-border bg-surface">
+          <table class="w-full border-collapse text-sm">
+            <thead>
+              <tr class="bg-surface-2 text-left text-xs text-text-3">
+                <th scope="col" class="px-4 py-2.5 font-semibold">Document</th>
+                <th scope="col" class="px-4 py-2.5 font-semibold">Application</th>
+                <th scope="col" class="px-4 py-2.5 font-semibold">Status</th>
+                <th scope="col" class="hidden px-4 py-2.5 font-semibold sm:table-cell">Updated</th>
+                <th scope="col" class="px-4 py-2.5"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+              {%- for document in copies %}
+                {%- set app = applications.get(document.application_id) %}
+                {%- set label, colour = status_of(document) %}
+                <tr>
+                  <td class="px-4 py-3 align-middle">
+                    <span class="block break-words font-semibold">{{ document.title }}</span>
+                    <span class="text-xs text-text-3">{{ kind_names[document.kind] }}</span>
+                  </td>
+                  <td class="px-4 py-3 align-middle">
+                    {%- if app %}
+                      <a href="/applications/{{ app.id }}" class="break-words font-medium">{{ app.job_title }}</a>
+                      <span class="block text-xs text-text-3">{{ app.company }}</span>
+                    {%- else %}
+                      <span class="text-text-3">Not linked</span>
+                    {%- endif %}
+                  </td>
+                  <td class="px-4 py-3 align-middle"><span class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold {{ badge_classes[colour] }}">{{ label }}</span></td>
+                  <td class="hidden px-4 py-3 align-middle text-text-3 sm:table-cell">{{ document.updated_at | time_ago }}</td>
+                  <td class="px-4 py-3 align-middle">
+                    <div class="flex items-center justify-end gap-1">{{ canva_link(document, "Canva") }}{{ row_actions(document) }}</div>
+                  </td>
+                </tr>
+              {%- endfor %}
+            </tbody>
+          </table>
+        </div>
+      {%- else %}
+        <p class="m-0 text-sm text-text-3">No job copies yet. Make a copy of your master in Canva, then add its link here.</p>
+      {%- endif %}
+    </section>
+
+    <p class="m-0 flex items-start gap-2 rounded-xl border border-dashed border-border-dash px-4 py-3 text-[13px] text-text-3">
+      A Canva copy can still change after you apply. The PDF you send is the record of what the company got. Removing a document here never deletes it in Canva. To use Unfurl's own editors again, go to <a href="/settings#documents">Settings › Documents</a>.
+    </p>
+  </div>
+
+  {% call modal("canva-form", "Canva document") %}
+    <div id="canva-form-body"></div>
+  {% endcall %}
+{% endblock %}

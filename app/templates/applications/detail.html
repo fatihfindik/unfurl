@@ -126,6 +126,13 @@
   </div>
   </div>
   {% include "applications/_interview_modal.html" %}
+  {%- if canva_mode %}
+    {#- "Link Canva copy" adds a Canva document for this job (D-207). -#}
+    {%- from "components/modal.html" import modal %}
+    {% call modal("canva-form", "Canva document") %}
+      <div id="canva-form-body"></div>
+    {% endcall %}
+  {%- endif %}
   {#- Outside #application-page, so a reload of the page doesn't close it. Filled when
       it opens (app.js openLoadedDialog, D-166). -#}
   {% call drawer("document-drawer", "Documents", "max-w-[760px]") %}

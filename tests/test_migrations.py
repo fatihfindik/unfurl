@@ -28,14 +28,14 @@ def test_upgrade_and_downgrade_run_cleanly(alembic_config):
     url = alembic_config.get_main_option("sqlalchemy.url")
 
     command.upgrade(alembic_config, "head")
-    assert current_revision(url) == "0024"
+    assert current_revision(url) == "0025"
 
     command.downgrade(alembic_config, "base")
     assert current_revision(url) is None
 
     # Running the chain again must also work (no leftovers from the downgrade).
     command.upgrade(alembic_config, "head")
-    assert current_revision(url) == "0024"
+    assert current_revision(url) == "0025"
 
 
 def test_models_and_migrations_are_in_sync(alembic_config):
@@ -97,3 +97,37 @@ def test_0024_adds_and_removes_soft_delete_and_archive(alembic_config):
     command.downgrade(alembic_config, "0023")
     assert "deleted_at" not in columns("learningtask")
     assert "archived_at" not in columns("learninggoal")
+
+
+def test_0025_adds_and_removes_canva_documents(alembic_config):
+    # D-207: the table, the links on application and applicationdocument, and the
+    # setting come with 0025 (existing users stay on "unfurl") and leave on downgrade.
+    url = alembic_config.get_main_option("sqlalchemy.url")
+    command.upgrade(alembic_config, "0024")
+    engine = create_engine(url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO user (email, password_hash, full_name, is_verified,"
+                " privacy_accepted_at, session_version, plan, created_at, updated_at)"
+                " VALUES ('a@example.com', 'x', 'A', 1, '2026-11-29', 0, 'free',"
+                " '2026-11-29', '2026-11-29')"
+            )
+        )
+    command.upgrade(alembic_config, "0025")
+    inspector = inspect(engine)
+    assert "externaldocument" in inspector.get_table_names()
+    columns = {c["name"] for c in inspector.get_columns("application")}
+    assert {"canva_cv_id", "canva_letter_id"} <= columns
+    assert "external_document_id" in {
+        c["name"] for c in inspector.get_columns("applicationdocument")
+    }
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT document_source FROM user")).scalar() == "unfurl"
+
+    command.downgrade(alembic_config, "0024")
+    inspector = inspect(engine)
+    assert "externaldocument" not in inspector.get_table_names()
+    assert "canva_cv_id" not in {c["name"] for c in inspector.get_columns("application")}
+    assert "document_source" not in {c["name"] for c in inspector.get_columns("user")}
+    engine.dispose()

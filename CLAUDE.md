@@ -63,7 +63,7 @@ The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a 
 - [x] M13d Portfolio README
 - [x] M14a Interview prep tab (no AI, D-175)
 - [x] M14b Interview prep: STAR story bank (no AI, D-175)
-- [ ] M15a1 Canva documents: registry and linking (D-206, D-207)
+- [x] M15a1 Canva documents: registry and linking (D-206, D-207)
 - [ ] M15a2 Canva documents: sent PDFs and locks (D-208)
 - [ ] M15b Claude Desktop: fit check and document review via MCP (D-209, D-210)
 - [ ] M15c Claude Desktop: mock interview practice via MCP (D-211)

@@ -427,6 +427,7 @@ def restore_cv(session: Session, user: User, payload: dict) -> CVDocument:
             and application.user_id == user.id
             and application.cv_id is None
             and application.status == "saved"
+            and not application.archived
         ):
             application.cv_id = cv.id
             session.add(application)

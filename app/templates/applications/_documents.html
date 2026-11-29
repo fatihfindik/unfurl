@@ -2,15 +2,26 @@
     used for this application, how to pick them, and what was sent. Every action answers with a toast and Undo,
     and the page reloads its parts (application-changed).
     Context: application, current_cv, masters, linkable, current_letter, letter_masters,
-    linkable_letters, sent_documents, can_send, can_send_letter, language_labels. -#}
+    linkable_letters, sent_documents, can_send, can_send_letter, language_labels; in
+    Canva mode canva_mode, canva_cv, canva_letter, canva_cv_choices,
+    canva_letter_choices, canva_masters. -#}
 {% from "applications/_document_block.html" import document_block with context %}
+{% from "applications/_canva_block.html" import canva_block with context %}
 <section id="documents" aria-labelledby="documents-title" class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
   <h2 id="documents-title" class="m-0 text-sm font-bold">Documents</h2>
+  {%- if canva_mode %}
+    {#- Documents that live in Canva (D-207): the copies in use, or how to link one. -#}
+    <h3 class="m-0 text-[13px] font-bold text-text-2">CV</h3>
+    {{ canva_block("card", "cv", canva_cv, canva_cv_choices, canva_masters.cv) }}
+    <h3 class="m-0 mt-1 text-[13px] font-bold text-text-2">Cover letter</h3>
+    {{ canva_block("card", "cover_letter", canva_letter, canva_letter_choices, canva_masters.cover_letter) }}
+  {%- else %}
   <h3 class="m-0 text-[13px] font-bold text-text-2">CV</h3>
   {{ document_block("card", "cv", current_cv, masters, linkable, can_send) }}
   {#- The cover letter: the same choices as the CV (D-157). -#}
   <h3 class="m-0 mt-1 text-[13px] font-bold text-text-2">Cover letter</h3>
   {{ document_block("card", "letter", current_letter, letter_masters, linkable_letters, can_send_letter) }}
+  {%- endif %}
   {%- if sent_documents %}
     <ul class="m-0 flex list-none flex-col gap-1 p-0 text-xs text-text-3">
       {%- for doc in sent_documents %}
