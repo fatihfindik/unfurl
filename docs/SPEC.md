@@ -2,7 +2,8 @@
 
 > **Ürün adı:** Unfurl (önceki çalışma adı: ApplyKit). Marka ve domain kontrolü ürünleşme öncesi yapılacak (EUIPO/TMview).
 > **Sahibi:** Fatih Findik
-> **Durum:** MVP planı, v2.1.45 — 2026-11-27
+> **Durum:** MVP planı, v2.1.46 — 2026-11-29
+> v2.1.46: Kişisel ortama telefondan erişim: Tailscale `serve` (sadece tailnet, HTTPS); `APP_BASE_URL` ts.net adresi olur, port `127.0.0.1`'de kalır, `funnel` yok (D-205).
 > v2.1.45: Teknik borçlar (#17, #18, #64): login kilidi ve e-posta sınırı `SecurityCounter` tablosunda (§5.13, HMAC'li anahtarlar, saatlik temizlik; D-198); production `https://` `APP_BASE_URL` ve `FORWARDED_ALLOW_IPS` ister; eklentinin production kopyası `scripts/build_extension.py` (D-199).
 > v2.1.44: Tek ekleme deseni: her ekleme butonu "Add {şey}" ve `+` ikonu; sayfanın ana butonu başlığın sağında, kartınki kart başlığının sağında (New goal → Add goal, New CV → Add CV, New cover letter → Add cover letter). Select'ler kendi okunu çizer (D-196, D-197, #110).
 > v2.1.43: MCP başvuru araçları (I107b) ve §9.12 Yerel MCP sunucusu: belge kilitleyen değişiklik `confirm_lock=true` ister; ilan metni bağlama verilmez (D-195).
@@ -1092,7 +1093,7 @@ Versiyon numarası `AIUsage` kaydına ve `FitAnalysis.model` yanına (`model@pro
 
 ## 11. Ortam Değişkenleri (`.env.example`)
 
-Kişisel local ortam (D-155, D-156) aynı değişkenleri `.env.personal`'dan okur (örnek: `.env.personal.example`): `APP_ENV=development`, `DEBUG=false`, `APP_BASE_URL=http://127.0.0.1:8100`, `EMAIL_BACKEND=console`; `SECRET_KEY`, `ENCRYPTION_KEY` ve `POSTGRES_*` compose dosyasında zorunludur (development modunda uygulama onları kontrol etmez).
+Kişisel local ortam (D-155, D-156) aynı değişkenleri `.env.personal`'dan okur (örnek: `.env.personal.example`): `APP_ENV=development`, `DEBUG=false`, `APP_BASE_URL=http://127.0.0.1:8100` (telefondan Tailscale ile açılıyorsa ts.net adresi, D-205), `EMAIL_BACKEND=console`; `SECRET_KEY`, `ENCRYPTION_KEY` ve `POSTGRES_*` compose dosyasında zorunludur (development modunda uygulama onları kontrol etmez).
 
 ```bash
 # App

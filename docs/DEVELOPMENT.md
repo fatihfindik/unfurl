@@ -66,7 +66,27 @@ Open http://127.0.0.1:8100 and create your account. Always pass `--env-file .env
 - **Your data lives in two volumes**, `unfurl-personal_db` and `unfurl-personal_uploads`. They are *external* (D-190): Docker Compose never creates or deletes them, so even `down -v` leaves them alone; `scripts/start_personal.sh` creates them on a new machine. `docker volume rm`, `docker volume prune -a` or `docker system prune -a --volumes` (with the instance stopped) can still delete them: never run those on them. Backups are the real safety net.
 - **Test copies** (to try a script or an import first): `UNFURL_PROJECT=unfurl-sometest UNFURL_PORT=8199 UNFURL_BACKUP_DIR=/tmp/somewhere scripts/start_personal.sh`, and set the same `UNFURL_PROJECT` for every command on it. Remove it with `scripts/remove_test_copy.sh unfurl-sometest`.
 - **Chrome extension**: it talks to this instance by default (`extension/config.js`); its `EXTENSION_ORIGINS` is already in `.env.personal.example`. To try the extension against the development server, see `extension/TESTING.md`.
-- The settings are in development mode with `DEBUG=false` (production needs a mail server, D-156); the instance is reachable only from this computer.
+- The settings are in development mode with `DEBUG=false` (production needs a mail server, D-156); the instance is reachable only from this computer, unless you open it on your phone through Tailscale (below).
+
+### Open it on your phone (Tailscale)
+
+[Tailscale](https://tailscale.com) puts your Mac and your phone in a private, encrypted network (a *tailnet*, built on WireGuard). `tailscale serve` then passes HTTPS from that network to `127.0.0.1:8100`. Nothing opens to the internet or to your Wi-Fi: the Docker port stays on 127.0.0.1 (D-205). The free plan is enough.
+
+1. Install Tailscale on the Mac and on the phone and sign in to **the same account** on both. In the Mac app, turn on **Start at login** (Settings), or the phone loses access after a restart.
+2. In the admin console (login.tailscale.com) › **DNS**: keep **MagicDNS** on and click **Enable HTTPS** under HTTPS Certificates.
+3. On the Mac: `tailscale serve --bg 8100`. It prints the address, e.g. `https://your-mac.tailXXXX.ts.net/`, and keeps running in the background, also after a restart.
+4. In `.env.personal`, set `APP_BASE_URL` to that address (no trailing slash), back up and run `scripts/start_personal.sh`. The app only answers to the host name in `APP_BASE_URL` besides localhost and 127.0.0.1 (D-168); without this step the phone gets "Invalid host header".
+5. On the phone, with Tailscale connected, open the address in any browser and sign in. Share › **Add to Home Screen** gives it an icon.
+
+| | |
+|---|---|
+| Phone can't open the address | In the phone's Tailscale app, turn on **Use Tailscale DNS**; check that it shows Connected |
+| "Invalid host header" | `APP_BASE_URL` doesn't match the ts.net address; fix it and restart |
+| Check / stop the proxy | `tailscale serve status` / `tailscale serve reset` (then set `APP_BASE_URL` back to `http://127.0.0.1:8100`) |
+
+- It works from anywhere (home Wi-Fi, mobile data, other networks) **while the Mac is awake** and Docker and Tailscale run. There are no push notifications (PWA is V2).
+- Never use `tailscale funnel`: it puts the app on the public internet.
+- The two addresses keep separate sign-ins. Email links and the extension's "open in Unfurl" link go to the ts.net address.
 
 ## Development
 
