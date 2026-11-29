@@ -872,8 +872,8 @@ def link_canva_document(
     application_id: int | None = None,
 ) -> dict:
     """Add a Canva document (one row); a job copy given an application_id is also used
-    for that application when its place is free. A design that is already in Unfurl
-    is returned as it is."""
+    for that application when nothing of its kind is linked there yet. A design that is
+    already in Unfurl is returned as it is."""
     if kind not in canva_service.KIND_NAMES:
         raise Failed("kind must be cv or cover_letter.")
     if role not in canva_service.ROLES:
@@ -905,7 +905,7 @@ def link_canva_document(
         current = applications.current_canva(session, user, job, kind)
         if current is not None and current.id == document.id:
             linked = True
-        else:
+        elif applications.place_is_free(job, kind):
             try:
                 applications.link_canva(session, user, job, document)
                 linked = True
@@ -981,7 +981,8 @@ DESCRIPTIONS = {
     "link_canva_document": "Add a Canva design to Unfurl: kind (cv/cover_letter), role "
     "(master/copy), its link (https://www.canva.com/design/…) and a title like "
     "'CV · Northwind Labs'. A copy with application_id is also used for that application "
-    "when no sent document is in the way. A design already in Unfurl is returned unchanged.",
+    "when it has no CV (or cover letter) linked yet; otherwise the user picks it in Unfurl. "
+    "A design already in Unfurl is returned unchanged.",
     "update_application_status": "Change an application's status (saved, applied, "
     "interview, offer, rejected) or archive it, with an optional note. It clears a next "
     "step set by hand. Moving to applied, interview or offer locks the linked CV and "

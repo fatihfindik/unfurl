@@ -189,13 +189,15 @@ def create(request: Request, session: DbSession, user: RequiredUser, data: Submi
 def link_and_open(
     request: Request, session: Session, user: User, application: Application, document
 ) -> Response:
-    """A copy added from an application's page: use it there (if the place is free) and
-    open that page again with a toast."""
-    try:
-        application_service.link_canva(session, user, application, document)
-        message = f'"{short(document.title)}" is used for {application.company}.'
-    except application_service.CannotLink:
-        message = f'"{short(document.title)}" added.'
+    """A copy added from an application's page: use it there if no document of its kind
+    is linked yet, and open that page again with a toast."""
+    message = f'"{short(document.title)}" added. Pick it under Documents to use it.'
+    if application_service.place_is_free(application, document.kind):
+        try:
+            application_service.link_canva(session, user, application, document)
+            message = f'"{short(document.title)}" is used for {application.company}.'
+        except application_service.CannotLink:
+            pass
     set_flash(request, message)
     url = f"/applications/{application.id}"
     if is_htmx(request):

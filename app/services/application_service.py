@@ -960,6 +960,16 @@ def current_canva(
     return document
 
 
+def place_is_free(application: Application, kind: str) -> bool:
+    """No Unfurl document and no Canva copy of `kind` is linked yet. Adding a copy from
+    the job's page or through MCP only links it into a free place: it never replaces a
+    linked draft without a visible Undo (security review M15a1, L1)."""
+    return (
+        getattr(application, CANVA_FIELDS[kind]) is None
+        and getattr(application, UNFURL_FIELDS[kind]) is None
+    )
+
+
 def link_canva(
     session: Session, user: User, application: Application, document: ExternalDocument
 ) -> ApplicationEvent:

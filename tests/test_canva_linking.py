@@ -421,3 +421,71 @@ def test_mcp_tools_are_registered_read_and_write(engine, user):
     assert tools["list_canva_documents"].annotations.read_only_hint is True
     assert tools["link_canva_document"].annotations.read_only_hint is False
     assert tools["link_canva_document"].annotations.destructive_hint is False
+
+
+# --- Security review M15a1 ---------------------------------------------------------------------
+
+
+def test_mcp_doesnt_replace_a_linked_draft(session, engine, user, job):
+    # L1: a linked Unfurl CV stays; the new copy is only added.
+    cv = CVDocument(user_id=user.id, title="Unfurl CV", language="en")
+    session.add(cv)
+    session.commit()
+    apps.link_cv(session, user, job, cv)
+
+    result = m.link_canva_document(
+        session,
+        user,
+        kind="cv",
+        role="copy",
+        canva_url="https://www.canva.com/design/DAGcopy0001",
+        title="CV · Northwind",
+        application_id=job.id,
+    )
+
+    assert result["created"] is True
+    assert result["linked_to_application"] is False
+    saved = fresh(engine, Application, job.id)
+    assert (saved.cv_id, saved.canva_cv_id) == (cv.id, None)
+
+
+def test_adding_from_the_job_doesnt_replace_a_linked_copy(
+    auth_client, session, engine, canva_user, job
+):
+    first = canva(session, canva_user, "DAGfirst001")
+    apps.link_canva(session, canva_user, job, first)
+
+    auth_client.post(
+        "/canva",
+        data={
+            "kind": "cv",
+            "role": "copy",
+            "title": "Second",
+            "link": "https://www.canva.com/design/DAGsecond01",
+            "application_id": str(job.id),
+            "from_application": str(job.id),
+        },
+        headers=headers(auth_client),
+    )
+
+    assert fresh(engine, Application, job.id).canva_cv_id == first.id
+
+
+def test_restore_rebuilds_the_link_from_the_id(session, user):
+    # L2: whatever the stored copy says, the link comes from the design id.
+    from app.services import canva_service, trash_service
+
+    payload = {
+        "user_id": user.id,
+        "kind": "cv",
+        "is_master": False,
+        "title": "CV",
+        "canva_design_id": "DAGrestore1",
+        "canva_url": "javascript:alert(1)",
+        "status": "draft",
+    }
+    document = canva_service.restore(session, user, payload)
+    assert document.canva_url == "https://www.canva.com/design/DAGrestore1/edit"
+
+    with pytest.raises(trash_service.CannotRestore):
+        canva_service.restore(session, user, payload | {"canva_design_id": "../x"})

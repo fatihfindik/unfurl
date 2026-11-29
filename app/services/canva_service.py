@@ -262,6 +262,10 @@ def restore(session: Session, user: User, payload: dict) -> ExternalDocument:
     document = trash_service.row_from(ExternalDocument, payload)
     if document.kind not in KINDS or document.is_locked:
         raise trash_service.CannotRestore
+    # The link is always rebuilt from the id, also here (security review M15a1, L2).
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,40}", document.canva_design_id or ""):
+        raise trash_service.CannotRestore
+    document.canva_url = canva_url(document.canva_design_id)
     if by_design(session, user, document.canva_design_id) is not None:
         raise trash_service.CannotRestore
     if document.is_master and master_of(session, user, document.kind) is not None:
@@ -282,7 +286,7 @@ def restore(session: Session, user: User, payload: dict) -> ExternalDocument:
     application = owned_application(session, user, payload.get("_used_by"))
     # Only into an empty place of a job that wasn't sent meanwhile; and one kind has
     # one linked document, Unfurl's or Canva's (D-207).
-    if application is not None and application.status == "saved":
+    if application is not None and application.status == "saved" and not application.archived:
         if document.kind == "cv" and application.canva_cv_id is None and application.cv_id is None:
             application.canva_cv_id = document.id
         elif (
