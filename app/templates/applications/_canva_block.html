@@ -1,0 +1,59 @@
+{#- One Canva document of an application (D-207): the copy in use with its actions, or
+    how to pick one. The Canva counterpart of _document_block.html, used by the
+    Documents card and by Apply › Prepare documents. `prefix` keeps the ids unique when
+    both are on the page. Import it "with context": it reads application.
+
+      canva_block("card", "cv", canva_cv, canva_cv_choices, canva_masters.cv)
+-#}
+{%- from "components/icons.html" import icon -%}
+{% macro canva_block(prefix, kind, doc, choices, master) %}
+  {%- set route = "cv" if kind == "cv" else "letter" %}
+  {%- set noun = "CV" if kind == "cv" else "cover letter" %}
+  {%- if doc %}
+    <div class="flex flex-col gap-2 rounded-lg bg-surface-2 px-3 py-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="min-w-0 break-words text-[13px] font-semibold text-text">{{ doc.title }}</span>
+        {%- if doc.is_locked %}
+          <span class="flex-none text-[11px] font-bold text-green-text">Sent · locked</span>
+        {%- else %}
+          <span class="flex-none text-[11px] font-bold text-text-3">Canva · draft</span>
+        {%- endif %}
+      </div>
+      <div class="flex flex-wrap gap-3 text-[13px] font-semibold">
+        <a href="{{ doc.canva_url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-link no-underline hover:underline">Edit in Canva {{ icon("external") }}<span class="sr-only">(opens Canva in a new tab)</span></a>
+        {%- if not doc.is_locked and not application.archived %}
+          <button type="button" hx-delete="/applications/{{ application.id }}/canva-{{ route }}" hx-swap="none" hx-disabled-elt="this"
+                  class="text-text-3 hover:text-text hover:underline">Change</button>
+        {%- endif %}
+      </div>
+    </div>
+  {%- elif not application.archived %}
+    <div class="flex flex-col gap-2.5">
+      {%- if choices %}
+        <form hx-post="/applications/{{ application.id }}/canva-{{ route }}" hx-swap="none" hx-disabled-elt="find [type=submit]"
+              class="m-0 flex flex-wrap items-end gap-2">
+          <label for="{{ prefix }}-canva-{{ route }}" class="sr-only">Canva copy for this job</label>
+          <select id="{{ prefix }}-canva-{{ route }}" name="document"
+                  class="h-9 min-w-0 flex-1 rounded-lg border border-border-strong bg-input px-2.5 text-sm text-text">
+            {%- for choice in choices %}
+              <option value="{{ choice.id }}">{{ choice.title }}</option>
+            {%- endfor %}
+          </select>
+          <button type="submit" class="inline-flex h-9 items-center rounded-lg border border-border-strong bg-surface px-3 text-sm font-semibold text-text hover:bg-muted">Use</button>
+        </form>
+      {%- else %}
+        <p class="m-0 text-[13px] text-text-3">No Canva copy for this job yet. Make a copy of your master {{ noun }} in Canva, then link it here.</p>
+      {%- endif %}
+      <div class="flex flex-wrap gap-3 text-[13px] font-semibold">
+        <button type="button" data-dialog-load="canva-form"
+                data-dialog-url="/canva/new?kind={{ kind }}&role=copy&application_id={{ application.id }}"
+                class="text-link hover:underline">Link Canva copy</button>
+        {%- if master %}
+          <a href="{{ master.canva_url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-link no-underline hover:underline">Open master in Canva {{ icon("external") }}<span class="sr-only">(opens Canva in a new tab)</span></a>
+        {%- endif %}
+      </div>
+    </div>
+  {%- else %}
+    <p class="m-0 text-[13px] text-text-3">None.</p>
+  {%- endif %}
+{% endmacro %}

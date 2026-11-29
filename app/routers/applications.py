@@ -29,6 +29,7 @@ from app.schemas.profile import form_errors
 from app.security import limiter
 from app.services import (
     application_service,
+    canva_service,
     clock,
     cover_letter_service,
     document_service,
@@ -957,6 +958,21 @@ def documents_context(session: Session, user: User, application) -> dict:
         ],
         "sent_documents": application_service.sent_documents(session, user, application),
         "language_labels": LANGUAGE_LABELS,
+        # Canva mode (D-207): the Canva copies in use and the ones that may be linked.
+        "canva_mode": user.document_source == "canva",
+        "canva_cv": application_service.current_canva(session, user, application, "cv"),
+        "canva_letter": application_service.current_canva(
+            session, user, application, "cover_letter"
+        ),
+        "canva_cv_choices": application_service.canva_copies_for_linking(
+            session, user, application, "cv"
+        ),
+        "canva_letter_choices": application_service.canva_copies_for_linking(
+            session, user, application, "cover_letter"
+        ),
+        "canva_masters": {
+            kind: canva_service.master_of(session, user, kind) for kind in ("cv", "cover_letter")
+        },
         "can_send": can_send(application, cv),
         "can_send_letter": can_send(application, letter),
     }
@@ -1039,6 +1055,64 @@ def application_cv_unlink(
     return Response(
         status_code=204,
         headers=undo_events(session, user, application, [event], before, "CV removed."),
+    )
+
+
+# --- Canva copies (D-207) ------------------------------------------------------------------
+# /applications/{id}/canva-cv and /canva-letter: the same as the CV and letter routes
+# above, for a Canva copy the user added on the Documents page.
+
+CANVA_KINDS = {"cv": "cv", "letter": "cover_letter"}
+
+
+@router.post("/applications/{application_id}/canva-{kind}")
+@limiter.limit("60/minute")
+def application_canva_link(
+    request: Request,
+    session: DbSession,
+    user: RequiredUser,
+    application_id: str,
+    kind: str,
+    data: SubmittedForm,
+):
+    """Use a Canva copy for this application. Toast with Undo."""
+    if kind not in CANVA_KINDS:
+        raise HTTPException(status_code=404)
+    application = application_service.get_owned_application(session, user, application_id)
+    document = canva_service.get_owned(session, user, data.get("document"))
+    if document.kind != CANVA_KINDS[kind]:
+        raise HTTPException(status_code=422)
+    before = application_service.note(session, user, application)
+    created = {f"linked_canva_{kind}": [document.id, document.application_id]}
+    try:
+        event = application_service.link_canva(session, user, application, document)
+    except application_service.CannotLink:
+        raise HTTPException(status_code=409) from None
+    toast = f"{document.title} is used for {application.company}."
+    return Response(
+        status_code=204,
+        headers=undo_events(session, user, application, [event], before, toast, created),
+    )
+
+
+@router.delete("/applications/{application_id}/canva-{kind}")
+@limiter.limit("60/minute")
+def application_canva_unlink(
+    request: Request, session: DbSession, user: RequiredUser, application_id: str, kind: str
+):
+    """Stop using the Canva copy (drafts only; a sent copy stays)."""
+    if kind not in CANVA_KINDS:
+        raise HTTPException(status_code=404)
+    application = application_service.get_owned_application(session, user, application_id)
+    before = application_service.note(session, user, application)
+    try:
+        event = application_service.unlink_canva(session, user, application, CANVA_KINDS[kind])
+    except application_service.CannotLink:
+        raise HTTPException(status_code=409) from None
+    message = "CV removed." if kind == "cv" else "Cover letter removed."
+    return Response(
+        status_code=204,
+        headers=undo_events(session, user, application, [event], before, message),
     )
 
 

@@ -1,0 +1,24 @@
+{#- Apply › Final check in Canva mode (D-207). The PDFs you send and their checks come
+    with M15a2 (D-208); for now: open the copies, apply, and mark the job as applied.
+    "Mark as applied" is the status picker's request, like _final_check.html.
+    Context: application, canva_cv, canva_letter. -#}
+{%- from "components/icons.html" import icon -%}
+{%- if not application.archived %}
+  <div class="flex flex-col gap-3 rounded-lg border border-border px-4 py-3.5">
+    <strong class="text-sm">Ready? Send it yourself, then come back</strong>
+    <ol class="m-0 list-decimal space-y-1 pl-5 text-[13px] text-text-2">
+      <li>Download your documents as PDF in Canva.</li>
+      <li>Apply on the company's site or by email.</li>
+      <li>Mark it as applied here. We remind you to follow up.</li>
+    </ol>
+    <div class="flex flex-wrap gap-2">
+      {%- for doc, label in [(canva_cv, "CV"), (canva_letter, "Cover letter")] if doc %}
+        <a href="{{ doc.canva_url }}" target="_blank" rel="noopener noreferrer"
+           class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-sm font-medium text-text-2 no-underline hover:bg-muted">{{ label }} in Canva {{ icon("external") }}<span class="sr-only">(opens Canva in a new tab)</span></a>
+      {%- endfor %}
+    </div>
+    <button type="button" hx-post="/applications/{{ application.id }}/status" hx-vals='{"status": "applied"}'
+            hx-swap="none" hx-disabled-elt="this"
+            class="inline-flex h-10 items-center justify-center self-start rounded-lg bg-[#4F46E5] px-4 text-sm font-semibold text-white hover:bg-[#4338CA]">I have applied · mark as applied</button>
+  </div>
+{%- endif %}

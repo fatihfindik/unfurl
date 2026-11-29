@@ -18,6 +18,7 @@ from app.models import (
     ApplicationEvent,
     CoverLetter,
     CVDocument,
+    ExternalDocument,
     User,
 )
 from app.models.application import BOARD_STATUSES, INTERVIEW_TYPES, NEXT_ACTION_TYPES
@@ -347,7 +348,16 @@ NOTE_FIELDS = (
     "snoozed_until",
     "cv_id",
     "cover_letter_id",
+    "canva_cv_id",  # Canva copies (D-207)
+    "canva_letter_id",
 )
+# The document a field points to (Undo checks it is still the user's).
+_DOCUMENT_FIELDS = {
+    "cv_id": CVDocument,
+    "cover_letter_id": CoverLetter,
+    "canva_cv_id": ExternalDocument,
+    "canva_letter_id": ExternalDocument,
+}
 _DATETIME_FIELDS = ("last_activity_at", "next_action_at", "interview_at", "snoozed_until")
 _BOOL_FIELDS = ("archived", "next_action_manual")
 _TEXT_FIELDS = (
@@ -380,7 +390,7 @@ def _from_text(field: str, value):
         return dt.date.fromisoformat(value) if isinstance(value, str) else _bad(field)
     if field in _BOOL_FIELDS:
         return value if isinstance(value, bool) else _bad(field)
-    if field in ("cv_id", "cover_letter_id"):
+    if field in _DOCUMENT_FIELDS:
         return value if type(value) is int and 0 < value <= MAX_ID else _bad(field)
     if field == "next_action_type":  # only known kinds: the page looks up their label
         return value if value in NEXT_ACTION_TYPES else _bad(field)
@@ -506,8 +516,8 @@ def undo_change(
             session.rollback()  # another Undo was faster
             raise NothingToUndo
 
-    # A document that comes back must still be the user's (D-080, D-157).
-    for field, model in (("cv_id", CVDocument), ("cover_letter_id", CoverLetter)):
+    # A document that comes back must still be the user's (D-080, D-157, D-207).
+    for field, model in _DOCUMENT_FIELDS.items():
         if restored.get(field) is not None:
             document = session.get(model, restored[field])
             if document is None or document.user_id != user.id:
@@ -561,7 +571,7 @@ def _undo_documents(session: Session, user: User, application: Application, extr
                 if not (isinstance(pair, list) and len(pair) == 2):
                     raise NothingToUndo
                 _token_id(pair[0])
-        for kind in ("cv", "letter"):
+        for kind in ("cv", "letter", "canva_cv", "canva_letter"):
             if extra.get(f"created_{kind}") is not None:
                 _token_id(extra[f"created_{kind}"])
             linked_extra = extra.get(f"linked_{kind}")
@@ -599,6 +609,10 @@ def _undo_documents(session: Session, user: User, application: Application, extr
             cover_letter_service.unlock_after_undo(session, letter, pair[1])
     _undo_link(session, user, application, extra, "cv", CVDocument, "cv_id")
     _undo_link(session, user, application, extra, "letter", CoverLetter, "cover_letter_id")
+    _undo_link(session, user, application, extra, "canva_cv", ExternalDocument, "canva_cv_id")
+    _undo_link(
+        session, user, application, extra, "canva_letter", ExternalDocument, "canva_letter_id"
+    )
 
 
 def _undo_link(
@@ -831,6 +845,7 @@ def link_cv(
         raise CannotLink
     cv.application_id = application.id
     application.cv_id = cv.id
+    application.canva_cv_id = None  # one kind, one linked document (D-207)
     session.add(cv)
     session.add(application)
     event = _add_event(session, application, "document_linked", message=f"CV: {cv.title}")
@@ -859,13 +874,23 @@ def unlink_cv(session: Session, user: User, application: Application) -> Applica
 
 
 def has_sent(session: Session, user: User, application: Application, model) -> bool:
-    """True when the application's current CV or letter (`model`) is locked: it was
-    sent and stays in its place (D-082, D-159), so no other copy may take it."""
-    current_id = application.cv_id if model is CVDocument else application.cover_letter_id
-    if current_id is None:
-        return False
-    current = session.get(model, current_id)
-    return current is not None and current.user_id == user.id and current.is_locked
+    """True when the application's current CV or letter (`model`: CVDocument or
+    CoverLetter) is locked: it was sent and stays in its place (D-082, D-159), so no
+    other copy may take it. The Canva copy of the same kind counts too (D-207)."""
+    if model is CVDocument:
+        pairs = ((CVDocument, application.cv_id), (ExternalDocument, application.canva_cv_id))
+    else:
+        pairs = (
+            (CoverLetter, application.cover_letter_id),
+            (ExternalDocument, application.canva_letter_id),
+        )
+    for document_model, current_id in pairs:
+        if current_id is None:
+            continue
+        current = session.get(document_model, current_id)
+        if current is not None and current.user_id == user.id and current.is_locked:
+            return True
+    return False
 
 
 def link_letter(
@@ -881,6 +906,7 @@ def link_letter(
         raise CannotLink
     letter.application_id = application.id
     application.cover_letter_id = letter.id
+    application.canva_letter_id = None  # one kind, one linked document (D-207)
     session.add(letter)
     session.add(application)
     event = _add_event(
@@ -914,6 +940,105 @@ def unlink_letter(session: Session, user: User, application: Application) -> App
     session.commit()
     session.refresh(application)
     return event
+
+
+# --- Canva copies (D-207) --------------------------------------------------------------------
+
+CANVA_FIELDS = {"cv": "canva_cv_id", "cover_letter": "canva_letter_id"}
+UNFURL_FIELDS = {"cv": "cv_id", "cover_letter": "cover_letter_id"}
+KIND_LABELS = {"cv": "CV", "cover_letter": "Cover letter"}
+
+
+def current_canva(
+    session: Session, user: User, application: Application, kind: str
+) -> ExternalDocument | None:
+    """The Canva copy of `kind` the application uses now, or None."""
+    document_id = getattr(application, CANVA_FIELDS[kind])
+    document = session.get(ExternalDocument, document_id) if document_id else None
+    if document is None or document.user_id != user.id:
+        return None
+    return document
+
+
+def link_canva(
+    session: Session, user: User, application: Application, document: ExternalDocument
+) -> ApplicationEvent:
+    """Use a Canva copy for `application` (D-207): the same rules as link_cv. It takes
+    the place of the Unfurl document of the same kind; a sent document stays."""
+    if (
+        document.user_id != user.id
+        or document.is_master
+        or document.is_locked
+        or application.archived
+    ):
+        raise CannotLink
+    model = CVDocument if document.kind == "cv" else CoverLetter
+    if has_sent(session, user, application, model):
+        raise CannotLink
+    if document.application_id not in (None, application.id):
+        raise CannotLink
+    document.application_id = application.id
+    setattr(application, CANVA_FIELDS[document.kind], document.id)
+    setattr(application, UNFURL_FIELDS[document.kind], None)
+    session.add(document)
+    session.add(application)
+    label = KIND_LABELS[document.kind]
+    event = _add_event(
+        session, application, "document_linked", message=f"{label}: {document.title} (Canva)"
+    )
+    try:
+        session.commit()
+    except IntegrityError:  # another application took this copy at the same moment
+        session.rollback()
+        raise CannotLink from None
+    session.refresh(application)
+    return event
+
+
+def unlink_canva(
+    session: Session, user: User, application: Application, kind: str
+) -> ApplicationEvent:
+    """Stop using the Canva copy of `kind` (only a draft: a sent copy stays)."""
+    if application.archived:
+        raise CannotLink
+    document = current_canva(session, user, application, kind)
+    if document is None or document.is_locked:
+        raise CannotLink
+    setattr(application, CANVA_FIELDS[kind], None)
+    session.add(application)
+    event = _add_event(
+        session,
+        application,
+        "document_linked",
+        message=f"{KIND_LABELS[kind]} removed: {document.title} (Canva)",
+    )
+    session.commit()
+    session.refresh(application)
+    return event
+
+
+def canva_copies_for_linking(
+    session: Session, user: User, application: Application, kind: str
+) -> list[ExternalDocument]:
+    """The user's draft Canva copies of `kind` that this application may use: made for
+    it or for no job, and not used by another application."""
+    field = getattr(Application, CANVA_FIELDS[kind])
+    used = select(field).where(Application.user_id == user.id, field.is_not(None))
+    return list(
+        session.exec(
+            select(ExternalDocument)
+            .where(
+                ExternalDocument.user_id == user.id,
+                ExternalDocument.kind == kind,
+                ExternalDocument.is_master == False,  # noqa: E712 (SQL, not Python)
+                ExternalDocument.status == "draft",
+                (ExternalDocument.application_id == application.id)
+                | ExternalDocument.application_id.is_(None),
+                col(ExternalDocument.id).not_in(used),
+            )
+            .order_by(col(ExternalDocument.updated_at).desc())
+        )
+    )
 
 
 def send_cv(session: Session, user: User, application: Application) -> ApplicationEvent:

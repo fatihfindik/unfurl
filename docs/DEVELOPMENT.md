@@ -152,6 +152,7 @@ internet. Claude uses your own Claude subscription (no Anthropic API key).
   their tasks; their history stays. On the Learning page, "Show archived (n)" under the
   Goals card lists them with "Unarchive".
 - **Applications:** Claude can list and read your applications (never the saved posting text), add notes, set or finish the next step, save an interview and change the status. A change that would lock a linked CV or cover letter for good asks Claude to check with you first (`confirm_lock`). `schedule_interview` and `update_application_status` also ask for permission each time: don't "Always allow" them.
+- **Canva documents (D-207):** with Settings › Documents set to Canva, Claude can list your Canva masters and job copies (`list_canva_documents`) and add one by its link (`link_canva_document`, e.g. "add https://www.canva.com/design/… as the CV copy for Northwind"). A job copy given an application is used for it unless a sent document is in the way. Unfurl only stores the link and the title; Claude reads or edits the design itself through Claude's own Canva connector (Settings › Connectors in Claude Desktop), which is separate from Unfurl.
 - **More than two tasks** (shift the plan, add a block) always go through a preview
   (`propose_learning_changes`) that changes nothing until you say yes. An applied change
   can be undone within 24 hours. Nothing can be deleted.

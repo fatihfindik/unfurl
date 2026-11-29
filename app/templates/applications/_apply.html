@@ -3,7 +3,9 @@
     Final check opens. An archived job shows the steps without their actions.
     Context: application and the documents context (see detail_context). -#}
 {% from "applications/_document_block.html" import document_block with context %}
-{%- set prepared = current_cv is not none %}
+{% from "applications/_canva_block.html" import canva_block with context %}
+{#- In Canva mode (D-207) the documents are Canva copies; the steps stay the same. -#}
+{%- set prepared = (canva_cv is not none) if canva_mode else (current_cv is not none) %}
 <div id="apply" class="flex flex-col gap-4">
   {%- if application.archived %}
     <p class="m-0 rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm text-text-2">This job is archived. Restore it to prepare documents.</p>
@@ -22,8 +24,12 @@
         <span class="flex flex-col gap-0.5">
           <strong class="text-[15px]">Prepare documents</strong>
           <span class="text-xs text-text-3">
-            {%- if prepared %}
+            {%- if prepared and canva_mode %}
+              {{ canva_cv.title }}{% if canva_letter %}, {{ canva_letter.title }}{% else %}, no cover letter{% endif %}
+            {%- elif prepared %}
               CV v{{ current_cv.version }}{% if current_letter %}, cover letter v{{ current_letter.version }}{% else %}, no cover letter{% endif %}
+            {%- elif canva_mode %}
+              Link the Canva copies you made for this job. Your masters stay unchanged.
             {%- else %}
               Make a copy of your master for this job. Your master stays unchanged.
             {%- endif %}
@@ -34,9 +40,17 @@
     </summary>
     <div class="mt-4 flex flex-col gap-3">
       <h3 class="m-0 text-[13px] font-bold text-text-2">CV</h3>
-      {{ document_block("prepare", "cv", current_cv, masters, linkable, can_send, preview=True) }}
+      {%- if canva_mode %}
+        {{ canva_block("prepare", "cv", canva_cv, canva_cv_choices, canva_masters.cv) }}
+      {%- else %}
+        {{ document_block("prepare", "cv", current_cv, masters, linkable, can_send, preview=True) }}
+      {%- endif %}
       <h3 class="m-0 mt-1 text-[13px] font-bold text-text-2">Cover letter <span class="font-normal text-text-3">· optional</span></h3>
-      {{ document_block("prepare", "letter", current_letter, letter_masters, linkable_letters, can_send_letter, preview=True) }}
+      {%- if canva_mode %}
+        {{ canva_block("prepare", "cover_letter", canva_letter, canva_letter_choices, canva_masters.cover_letter) }}
+      {%- else %}
+        {{ document_block("prepare", "letter", current_letter, letter_masters, linkable_letters, can_send_letter, preview=True) }}
+      {%- endif %}
     </div>
   </details>
 
@@ -49,6 +63,8 @@
     </div>
     {%- if not prepared %}
       <p class="m-0 text-sm text-text-3">Prepare your CV first.</p>
+    {%- elif canva_mode %}
+      {% include "applications/_canva_final_check.html" %}
     {%- else %}
       {% include "applications/_final_check.html" %}
     {%- endif %}

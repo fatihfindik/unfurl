@@ -14,11 +14,11 @@ from sqlmodel import Session
 from starlette.datastructures import FormData
 
 from app.db import get_session
-from app.models import ExternalDocument, User
+from app.models import Application, ExternalDocument, User
 from app.models.external_document import KINDS
 from app.schemas.profile import form_errors
 from app.security import limiter, read_limited_form
-from app.services import canva_service, undo_service
+from app.services import application_service, canva_service, undo_service
 from app.services.auth_service import require_user
 from app.templating import is_htmx, set_flash, templates
 
@@ -139,6 +139,8 @@ def new_form(
         "kind": kind,
         "role": role,
         "application_id": str(application.id) if application else "",
+        # Opened from an application: the new copy is linked to it and its page opens.
+        "from_application": str(application.id) if application and role == "copy" else "",
         "title": f"{canva_service.KIND_NAMES[kind]} · {application.company}" if application else "",
     }
     return form_response(request, form_context(session, user, values=values))
@@ -179,7 +181,26 @@ def create(request: Request, session: DbSession, user: RequiredUser, data: Submi
         errors = {"form": canva_service.TOO_MANY}
     if errors:
         return form_response(request, form_context(session, user, values=values, errors=errors))
+    if application is not None and values.get("from_application") == str(application.id):
+        return link_and_open(request, session, user, application, document)
     return reload_documents(request, f'"{short(document.title)}" added.')
+
+
+def link_and_open(
+    request: Request, session: Session, user: User, application: Application, document
+) -> Response:
+    """A copy added from an application's page: use it there (if the place is free) and
+    open that page again with a toast."""
+    try:
+        application_service.link_canva(session, user, application, document)
+        message = f'"{short(document.title)}" is used for {application.company}.'
+    except application_service.CannotLink:
+        message = f'"{short(document.title)}" added.'
+    set_flash(request, message)
+    url = f"/applications/{application.id}"
+    if is_htmx(request):
+        return Response(status_code=200, headers={"HX-Redirect": url})
+    return Response(status_code=303, headers={"Location": url})
 
 
 # --- Edit -----------------------------------------------------------------------------------
