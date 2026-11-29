@@ -1135,3 +1135,11 @@ Kaynak: Fatih'in kararı (2026-11-27: "undo'lu tekil araçlar"); plan-reviewer.
 Kaynak: Fatih'in isteği (2026-11-27, ekran görüntüsü); Claude karar verdi.
 - **Karar:** Plan sekmelerinin hepsi sayı gösterir: Today (n), Next 7 days (n), All tasks (n) (açık görevler), Catch-up (n), Done (n); hedef filtresine uyar. Goals kartında her hedefin özetinde "biten/toplam tasks" (görevi yoksa yazılmaz). Silinmiş görevler ve arşivli hedeflerin görevleri sayılmaz.
 - **Alternatifler:** Plan kartında ayrı bir "toplam" rozeti (sekmelerle tekrar eder).
+
+### D-205 · Kişisel ortama telefondan erişim: Tailscale `serve`
+Kaynak: Fatih'in isteği (2026-11-29: uygulamayı telefondan da takip etmek); Claude önerdi, Fatih seçti.
+- **Karar:** Kişisel ortam deploy edilmeden telefondan açılır: Mac ve telefon aynı Tailscale hesabında (tailnet), MagicDNS ve HTTPS sertifikaları açık, Mac'te `tailscale serve --bg 8100`. `serve` tailnet'ten gelen HTTPS'i `127.0.0.1:8100`'e iletir; compose portu `127.0.0.1`'de kalır, internete ve yerel ağa yeni bir kapı açılmaz. `.env.personal`'da `APP_BASE_URL` ts.net adresi olur: uygulama sadece `localhost`, `127.0.0.1` ve bu addaki Host'a cevap verir (D-168), başka ad "Invalid host header" alır. Mac'teki `127.0.0.1:8100` ve eklenti aynen çalışır; e-posta linkleri ve eklentinin "open in Unfurl" linki ts.net adresine gider.
+- **Kod değişmez:** kişisel ortam development modunda (D-156), çerez `Secure` değil ama HTTPS üzerinden sorunsuz; `FORWARDED_ALLOW_IPS` gerekmez. İki adresin oturumu ayrıdır (çerez host'a göre).
+- **Kurallar:** `tailscale funnel` kullanılmaz (uygulamayı herkese açık internete çıkarır). Telefonda Tailscale uygulamasında "Use Tailscale DNS" açık olmalı (kapalıyken ts.net adı çözülmüyor). Kurulum ve sorun giderme `docs/DEVELOPMENT.md`'de.
+- **Kabul edilen sınırlar:** Mac açık ve uyanık, Docker ve Tailscale çalışıyor olmalı; push bildirimi yok (PWA V2); Tailscale meta veriyi görür (cihazlar, bağlantı zamanları), içeriği değil (WireGuard uçtan uca şifreli); sertifika adı Certificate Transparency kayıtlarında görünür, adres yine sadece tailnet içinden açılır.
+- **Alternatifler:** portu `0.0.0.0`'a açıp aynı Wi-Fi'dan erişmek (HTTPS yok, ağdaki herkes giriş sayfasını görür, sadece evde); deploy (M13c, D-155 ile sonraya); native uygulama veya PWA (V2).

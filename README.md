@@ -90,7 +90,8 @@ flowchart LR
 - **The extension** talks to a small JSON API with a revocable Bearer token; it never
   reads cookies and runs only when clicked.
 - **Personal instance:** Docker Compose (app + Postgres 16) on `127.0.0.1:8100`, with
-  backup and restore scripts.
+  backup and restore scripts. Optionally reachable from my phone over a private
+  Tailscale network (`tailscale serve`), with nothing opened to the internet.
 
 **Stack:** Python 3.12 · FastAPI · SQLModel · Alembic · HTMX · Alpine.js · Tailwind CSS ·
 PostgreSQL · WeasyPrint · APScheduler · Chrome Extension (Manifest V3) · Anthropic
