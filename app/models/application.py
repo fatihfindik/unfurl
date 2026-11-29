@@ -131,6 +131,36 @@ class Application(SQLModel, table=True):
             unique=True,
         ),
     )
+    # The Canva copies used for this application now (D-207): the same rules as cv_id.
+    # For one kind, at most one of the Unfurl document and the Canva copy is linked.
+    canva_cv_id: int | None = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey(
+                "externaldocument.id",
+                ondelete="SET NULL",
+                use_alter=True,
+                name="fk_application_canva_cv_id_externaldocument",
+            ),
+            nullable=True,
+            unique=True,
+        ),
+    )
+    canva_letter_id: int | None = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey(
+                "externaldocument.id",
+                ondelete="SET NULL",
+                use_alter=True,
+                name="fk_application_canva_letter_id_externaldocument",
+            ),
+            nullable=True,
+            unique=True,
+        ),
+    )
     # Interview prep (M14a): the company and role notes (D-177), and when the prep was
     # started, so the starter questions are added only once (D-178).
     interview_notes: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
@@ -192,6 +222,10 @@ class ApplicationDocument(SQLModel, table=True):
     )
     cover_letter_id: int | None = Field(
         default=None, foreign_key="coverletter.id", ondelete="SET NULL", index=True
+    )
+    # A locked Canva copy (D-208). At most one of the three document columns is set.
+    external_document_id: int | None = Field(
+        default=None, foreign_key="externaldocument.id", ondelete="SET NULL", index=True
     )
     content_snapshot: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     sent_at: dt.datetime = Field(default_factory=utcnow, sa_column=datetime_column(nullable=False))

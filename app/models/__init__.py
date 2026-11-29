@@ -23,6 +23,7 @@ from app.models.application import (  # noqa: E402
 from app.models.change_set import PendingChangeSet  # noqa: E402
 from app.models.cover_letter import CoverLetter  # noqa: E402
 from app.models.cv import CVDocument  # noqa: E402
+from app.models.external_document import ExternalDocument  # noqa: E402
 from app.models.interview import InterviewQuestion, InterviewStory  # noqa: E402
 from app.models.learning import (  # noqa: E402
     LearningGoal,
@@ -56,6 +57,7 @@ __all__ = [
     "CoverLetter",
     "CVDocument",
     "DeletedItem",
+    "ExternalDocument",
     "Certification",
     "Education",
     "Experience",

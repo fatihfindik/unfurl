@@ -17,6 +17,7 @@ from app.models import (
     DeletedItem,
     Education,
     Experience,
+    ExternalDocument,
     InterviewQuestion,
     InterviewStory,
     LanguageSkill,
@@ -91,6 +92,32 @@ def fill_account(session: Session, user: User, photo_path: str | None = None) ->
     )
     job.cover_letter_id = rows["letter_copy"].id
     add(job)
+    # Canva documents (D-207): a master and a copy made for the job (lineage only: the
+    # job already uses an Unfurl CV, and one kind has one linked document).
+    rows["canva_master"] = add(
+        ExternalDocument(
+            user_id=user.id,
+            kind="cv",
+            is_master=True,
+            title="CV · Master",
+            canva_design_id="DAGmaster01",
+            canva_url="https://www.canva.com/design/DAGmaster01/edit",
+        )
+    )
+    rows["canva_copy"] = add(
+        ExternalDocument(
+            user_id=user.id,
+            kind="cv",
+            parent_id=rows["canva_master"].id,
+            application_id=job.id,
+            title="CV · Acme",
+            canva_design_id="DAGcopy0001",
+            canva_url="https://www.canva.com/design/DAGcopy0001/edit",
+            pdf_path="sent/0123456789abcdef.pdf",
+            pdf_name="CV Acme.pdf",
+            pdf_size=1234,
+        )
+    )
     rows["event"] = add(ApplicationEvent(application_id=job.id, type="note", message="Called Mira"))
     rows["sent"] = add(
         ApplicationDocument(
