@@ -1,0 +1,32 @@
+{#- "Add Canva document" / "Edit" (D-207), loaded into the canva-form modal. A new
+    document picks its kind, master or job copy, and the job; an existing one only
+    changes its link and title.
+    Context: document (None when adding), values, errors, kind_names, application_choices. -#}
+{%- from "components/forms.html" import text_field, select_field, primary_button -%}
+{%- set adding = document is none %}
+<form hx-disabled-elt="find [type=submit]" id="canva-document-form" class="m-0 flex flex-col gap-4" novalidate
+      hx-post="{{ '/canva' if adding else '/canva/' ~ document.id }}" hx-target="this" hx-swap="outerHTML">
+  {%- if errors.form %}
+    <p role="alert" class="m-0 rounded-[10px] bg-red-bg px-3 py-2.5 text-sm font-medium text-red-text">{{ errors.form }}</p>
+  {%- endif %}
+  <div class="flex flex-col gap-1.5">
+    {{ text_field("link", "Canva link", type="url", value=values.link or "", error=errors.link, id_prefix="canva", placeholder="https://www.canva.com/design/…", maxlength=2000) }}
+    <span class="text-xs text-text-3">In Canva: Share › Copy link, or the address of the open design.</span>
+  </div>
+  {%- if adding %}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ select_field("kind", "Type", kind_names.items() | list, value=values.kind or "cv", error=errors.kind, id_prefix="canva") }}
+      {{ select_field("role", "Role", [("master", "Master"), ("copy", "Job copy")], value=values.role or "copy", error=errors.role, id_prefix="canva") }}
+    </div>
+    <div class="flex flex-col gap-1.5">
+      {{ select_field("application_id", "Application (job copies only)", application_choices, value=values.application_id or "", error=errors.application_id, id_prefix="canva") }}
+    </div>
+  {%- endif %}
+  {{ text_field("title", "Title", value=values.title or "", error=errors.title, id_prefix="canva", maxlength=120, placeholder="CV · Northwind Labs") }}
+  <p class="m-0 text-xs text-text-3">Unfurl doesn't read your design: it only keeps the link and this title.</p>
+  <div class="flex justify-end gap-2.5">
+    <button type="button" data-dialog-close
+            class="inline-flex h-9 items-center justify-center rounded-lg border border-border-strong bg-surface px-3 text-sm font-semibold text-text hover:bg-muted">Cancel</button>
+    {{ primary_button("Add" if adding else "Save", size="sm") }}
+  </div>
+</form>

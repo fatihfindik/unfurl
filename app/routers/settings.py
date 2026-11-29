@@ -21,7 +21,7 @@ from app.errors import error_response
 from app.models import NotificationPreference, User
 from app.models.cv import CV_LANGUAGES
 from app.models.learning import WEEKDAYS
-from app.models.user import normalize_email
+from app.models.user import DOCUMENT_SOURCES, normalize_email
 from app.schemas.cv import LANGUAGE_NAMES
 from app.schemas.settings import (
     REMINDER_TIMES,
@@ -109,12 +109,27 @@ def form_context(
 LANGUAGE_CHOICES = [(code, LANGUAGE_NAMES[code]) for code in CV_LANGUAGES]
 
 
-def documents_context(user: User, value: str | None = None, error: str | None = None) -> dict:
+DOCUMENT_SOURCE_CHOICES = (
+    ("unfurl", "Unfurl editor", "Write CVs and letters here, from your profile."),
+    ("canva", "Canva", "Keep them in Canva; Unfurl tracks the links and the PDFs you send."),
+)
+
+
+def documents_context(
+    user: User,
+    value: str | None = None,
+    error: str | None = None,
+    source: str | None = None,
+    source_error: str | None = None,
+) -> dict:
     """What settings/_documents.html needs."""
     return {
         "doc_language": value or user.default_doc_language,
         "doc_language_error": error,
         "language_choices": LANGUAGE_CHOICES,
+        "doc_source": source or user.document_source,
+        "doc_source_error": source_error,
+        "doc_source_choices": DOCUMENT_SOURCE_CHOICES,
     }
 
 
@@ -232,12 +247,22 @@ def save_documents(
     session: DbSession,
     user: RequiredUser,
     default_doc_language: Annotated[str, Form()] = "",
+    document_source: Annotated[str, Form()] = "",
 ):
-    """Settings › Documents (D-129): the language a new CV starts in."""
+    """Settings › Documents: where CVs and letters live (D-207) and the language a new
+    CV starts in (D-129). An old form without the source keeps the saved one."""
+    source = document_source or user.document_source
+    language_error = None
+    source_error = None
     if default_doc_language not in CV_LANGUAGES:
-        context = documents_context(user, error="Choose one of the languages.")
+        language_error = "Choose one of the languages."
+    if source not in DOCUMENT_SOURCES:
+        source_error = "Choose where your documents live."
+    if language_error or source_error:
+        context = documents_context(user, error=language_error, source_error=source_error)
         return templates.TemplateResponse(request, "settings/_documents.html", context)
     user.default_doc_language = default_doc_language
+    user.document_source = source
     session.add(user)
     session.commit()
     response = templates.TemplateResponse(

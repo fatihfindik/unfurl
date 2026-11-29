@@ -16,6 +16,7 @@ from app.models import User
 from app.routers.profile import SECTIONS
 from app.security import limiter
 from app.services import (
+    canva_service,
     cover_letter_service,
     document_service,
     interview_prep_service,
@@ -57,6 +58,8 @@ def undo_delete(request: Request, session: DbSession, user: RequiredUser, data: 
                 raise trash_service.CannotRestore
             if kind == "cv":
                 document_service.restore_cv(session, user, payload)
+            elif kind == "external_document":  # D-207
+                canva_service.restore(session, user, payload)
             elif kind == "cover_letter":  # D-152
                 cover_letter_service.restore_letter(session, user, payload)
             elif kind == "stories":  # before SECTIONS: the links come back too (D-184)

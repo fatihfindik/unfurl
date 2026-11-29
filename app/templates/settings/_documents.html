@@ -1,9 +1,25 @@
-{#- Settings › Documents (D-129): the language a new CV starts in. Saved with htmx;
-    the form comes back redrawn with a toast.
-    Context: doc_language, doc_language_error, language_choices. -#}
+{#- Settings › Documents: where CVs and letters live (D-207) and the language a new CV
+    starts in (D-129). Saved with htmx; the form comes back redrawn with a toast.
+    Context: doc_source, doc_source_error, doc_source_choices, doc_language,
+    doc_language_error, language_choices. -#}
 {%- from "components/forms.html" import primary_button, select_field -%}
 <form hx-disabled-elt="find [type=submit]" id="document-settings" class="m-0 flex flex-col gap-4" novalidate
       hx-post="/settings/documents" hx-target="this" hx-swap="outerHTML">
+  <fieldset class="m-0 flex flex-col gap-2 border-0 p-0"{% if doc_source_error %} aria-describedby="setting-document_source-error"{% endif %}>
+    <legend class="mb-1 p-0 text-sm font-semibold text-text-2">Where do your CVs and letters live?</legend>
+    {%- for value, label, hint in doc_source_choices %}
+      <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2.5 has-[:checked]:border-accent-border has-[:checked]:bg-accent-bg">
+        <input type="radio" name="document_source" value="{{ value }}" class="mt-1"{% if doc_source == value %} checked{% endif %}>
+        <span class="flex flex-col">
+          <span class="text-sm font-semibold text-text">{{ label }}</span>
+          <span class="text-[13px] text-text-3">{{ hint }}</span>
+        </span>
+      </label>
+    {%- endfor %}
+    {%- if doc_source_error %}
+      <p id="setting-document_source-error" class="m-0 text-sm text-red-text">{{ doc_source_error }}</p>
+    {%- endif %}
+  </fieldset>
   <div class="max-w-[320px]">
     {{ select_field("default_doc_language", "Default document language", language_choices, value=doc_language, error=doc_language_error, id_prefix="setting") }}
   </div>

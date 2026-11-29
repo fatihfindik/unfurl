@@ -83,7 +83,14 @@ def new_cv_context(user: User, values=None, errors=None) -> dict:
 
 
 @router.get("/documents", response_class=HTMLResponse)
-def documents_page(request: Request, session: DbSession, user: RequiredUser, tab: str = "cvs"):
+def documents_page(
+    request: Request, session: DbSession, user: RequiredUser, tab: str = "cvs", kind: str = ""
+):
+    # Documents that live in Canva have their own page (D-207).
+    if user.document_source == "canva":
+        from app.routers import canva
+
+        return canva.documents_page(request, session, user, kind)
     profile = profile_service.get_or_create_profile(session, user)
     cvs = document_service.list_cvs(session, user)
     letters = cover_letter_service.list_letters(session, user)
