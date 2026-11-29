@@ -473,6 +473,7 @@ Kaynak: M4c Design fazı, plan-reviewer; Fatih'in yerine Claude karar verdi (202
 - **Güncelleme (plan-reviewer):** Satır **yeni bir id** ile geri eklenir (SQLite'ın id'yi yeniden kullanma sorunu yok). Profil satırı: aynı alanlar ve sıra, bölüm sınırı (`MAX_ITEMS_PER_SECTION`) yeniden kontrol edilir. CV: master ise o dilde başka master varsa "Nothing to undo"; kopya ise master'ı hâlâ yoksa "Nothing to undo"; versiyon numarası boşsa eskisi, değilse `max+1`; `MAX_CVS_PER_USER` kontrolü; her şey `IntegrityError` → "Nothing to undo". Başvuru bağı sadece `application.cv_id` hâlâ boşsa ve başvuru hâlâ sahibinin ise geri kurulur.
 - **Güncelleme (plan-reviewer):** Silinen veri `UNDO_SECONDS` + 60 sn (2 dakika) tutulur; her silme, geri yükleme ve Undo isteğinde eskiler temizlenir; `user_id` FK `ON DELETE CASCADE`. Ayrı token tuzu (`undo-delete`), giriş + CSRF, `DeletedItem` `user_id` + `kind` ile aranır. Flash toast'ta başlık 60 karaktere kesilir, flash sadece tam sayfa GET'te okunur.
 - **Güncelleme: D-152** (M8a): `kind` listesine `cover_letter` eklendi; geri yükleme kuralları CV ile aynı (`lineage.py`, D-153).
+- **Güncelleme: D-207, D-210, D-211** (M15): `kind` listesine `external_document`, `fit_analysis`, `document_review`, `practice_session` eklenir. Canva kopyasının payload'ı PDF yolunu ve incelemelerini taşır; `purge_old` silmeden önce PDF dosyalarını siler (D-208). AI sonuçlarının geri yüklenmesi 50 sınırını tekrar kontrol eder.
 
 ### D-087 · Gece yetkisi
 Kaynak: Fatih, 2026-11-17 (sohbet).
@@ -1071,6 +1072,7 @@ Kaynak: I107b planı, plan-reviewer; Fatih "sormadan devam" dedi, Claude karar v
 - **`confirm_lock` Claude'un kendi beyanıdır:** kullanıcının onayını kanıtlamaz (ilan metni Claude'u `confirm_lock=true` göndermeye yönlendirebilir). Asıl kapı Claude Desktop'ın `destructiveHint` ile her çağrıda sorduğu izindir; bu iki araç için "Always allow" seçilmemeli (DEVELOPMENT.md).
 - **Prompt injection:** şirket, pozisyon, konum, maaş, iletişim alanları eklentiyle sayfalardan gelebilir (D-141); sunucu talimatı bunları veri sayar. Uzun dış metin (ilan) hiç dönmez.
 - **Alternatifler:** `propose_application_changes` (ertelendi); kilitlemeyi tamamen yasaklamak (Fatih'in "başvurdum" demesini engeller).
+- **Güncelleme: D-209** (M15b, M15c): ilan metni `get_job_posting`'de, `interview_notes` `get_interview_prep`'te döner; `get_application` dönmemeye devam eder. `confirm_lock` Canva taslak kopyalarını da sayar (D-208).
 
 ### D-196 · Tek ekleme deseni (#110)
 Kaynak: Fatih'in ekran görüntüleri (2026-11-26: "Tek bir pattern istiyorum: wording, butonun yeri, yapısı, + kullanılıp kullanılmaması"); ayrıntılar Claude karar verdi, plan-reviewer.
@@ -1143,3 +1145,49 @@ Kaynak: Fatih'in isteği (2026-11-29: uygulamayı telefondan da takip etmek); Cl
 - **Kurallar:** `tailscale funnel` kullanılmaz (uygulamayı herkese açık internete çıkarır). Telefonda Tailscale uygulamasında "Use Tailscale DNS" açık olmalı (kapalıyken ts.net adı çözülmüyor). Kurulum ve sorun giderme `docs/DEVELOPMENT.md`'de.
 - **Kabul edilen sınırlar:** Mac açık ve uyanık, Docker ve Tailscale çalışıyor olmalı; push bildirimi yok (PWA V2); Tailscale meta veriyi görür (cihazlar, bağlantı zamanları), içeriği değil (WireGuard uçtan uca şifreli); sertifika adı Certificate Transparency kayıtlarında görünür, adres yine sadece tailnet içinden açılır.
 - **Alternatifler:** portu `0.0.0.0`'a açıp aynı Wi-Fi'dan erişmek (HTTPS yok, ağdaki herkes giriş sayfasını görür, sadece evde); deploy (M13c, D-155 ile sonraya); native uygulama veya PWA (V2).
+
+## M15 — Canva belgeleri ve Claude Desktop akışı (2026-11-29)
+
+Kaynak: `docs/plans/M15.md`, prototip (https://claude.ai/artifact/CBJA6mGR8ZXAPcEJLmjLUF), Fatih'in kararları (2026-11-29), iki plan-reviewer turu.
+
+### D-206 · Yön: Canva belgeleri + Claude Desktop (aşama 1), uygulama içi AI sonra (aşama 2)
+- **Karar:** Fatih'in gerçek CV ve mektupları Canva'da (bir master, her ilana bir kopya); Unfurl editörlerini kullanmayacak. Aşama 1: düşünen model Claude Desktop'taki Claude (Fatih'in aboneliği); Unfurl'e yerel MCP (§9.12), Canva'ya Claude'un Canva bağlantısıyla ulaşır; uyum analizi, belge yorumları ve mock interview provaları Unfurl'e kaydedilir. Aşama 2 (ayrı plan): aynı araç fonksiyonları uygulama içi asistana (M5/M12a) bağlanır; ekranlar aynı, "Ask Claude" kutusu butona dönüşür. D-150 geçerli: Unfurl Anthropic API çağırmaz. Milestone'lar: M15a1 → M15a2 → M15b → M15c.
+- **Gerekçe:** Tek iş akışı; API ücreti yok; mevcut MCP altyapısı ve SPEC'teki AI tasarımı yeniden kullanılır. Sonuçlar `source` alanıyla ayrılır.
+- **Alternatifler:** Doğrudan uygulama içi AI (API ücreti, M5 + M12a + Canva OAuth); Unfurl'ün Canva Connect API / Apps SDK ile Canva'ya kendisinin bağlanması (#29; OAuth, inceleme, plan gereksinimi belirsiz).
+
+### D-207 · `ExternalDocument` ve `document_source`
+- **Karar:** SPEC §5.4c. Unfurl Canva'yı çağırmaz: link (sadece `https://www.canva.com/design/{id}/…`, id'den `…/edit` olarak yeniden kurulur; path'teki paylaşım token'ı, sorgu, fragment saklanmaz) ve kullanıcının/Claude'un verdiği başlık. `User.document_source` (`unfurl` varsayılan / `canva`): `canva` iken Documents, Prepare documents ve Documents kartı Canva'yı gösterir, Unfurl editör butonları ve Profile strength gizlenir (veri silinmez). `Application.canva_cv_id`, `canva_letter_id` (unique, `SET NULL`). Aynı türden Unfurl ve Canva belgesinden en fazla biri bağlı: birini bağlamak diğerini çözer (tek transaction, tek olay); o türden gönderilmiş belge varsa 409 (`has_sent` Canva'yı da sayar). Tür başına bir master; kullanıcı başına 500 kayıt; silme toast + Undo, kilitli kopya silinemez.
+- **Gerekçe:** API'siz, güvenli (Unfurl dış linki hiç çağırmaz, SSRF yok); mevcut Unfurl akışı (`unfurl` modu) bozulmaz.
+- **Alternatifler:** Unfurl editörünü silmek (çalışan, testli kod; portföy); iki sistemi yan yana göstermek (kafa karıştırıcı).
+
+### D-208 · Gönderilen PDF: yükleme, saklama, kilit
+- **Saklama:** başvuruya yüklenen PDF saklanır (Fatih'in kararı); §10.2'deki "yüklenen CV PDF'leri saklanmaz" kuralı import_cv (V2) için kalır. Başvuru, belge kaydı ya da hesap silinince dosya silinir. Gizlilik sayfası güncellenir.
+- **Yükleme:** `application/pdf`, `%PDF-` imzası, ≤ 10 MB, kullanıcı başına ≤ 300 dosya ve 500 MB (Undo'su bekleyenler dahil); profil fotoğrafı deseni (`Content-Length` → `read_limited_form(max_files=1)` → `read(MAX+1)`), CSRF header'dan; PDF ayrıştırılmaz; 20/saat.
+- **Dosya:** `UPLOAD_DIR/sent/` altında `secrets.token_hex` adı; yol okunurken klasör dışına çıkamaz. Görünen ad kontrol karakterlerinden temizlenir, ≤ 120. İndirme sadece sahibine: `Content-Disposition: attachment` (D-085: ASCII `filename` + `filename*`), `nosniff`, `no-store`. Taslakta değiştirilebilir (eski dosya silinir).
+- **Silme ve temizlik:** silinen kopyanın PDF'i diskte kalır, yolu `DeletedItem` payload'ında; Undo geri bağlar. `trash_service.purge_old` silmeden önce payload'lardaki dosyaları siler. Hesap silmede, cascade'den önce yollar `externaldocument` ve `DeletedItem` payload'larından toplanır ve dosyalar silinir.
+- **Kilit:** Applied/Interview/Offer'a geçişte (`lock_sent_documents`) bağlı Canva kopyası kilitlenir, `ApplicationDocument.external_document_id` + snapshot (başlık, link, PDF adı ve boyutu; yol yok). PDF yoksa kilit yine olur, Final check uyarır (D-151). Kilitten sonra PDF değişmez. Undo token'ı `locked_external` taşır; Undo `ApplicationDocument`'ı siler, `canva_service.unlock_after_undo` açar (D-159 istisnası); `NOTE_FIELDS`'a `canva_*_id`. Applied'dan sonra bağlanan kopya için "Lock as sent" (`/applications/{id}/canva-cv/send`, `canva-letter/send`); MCP `confirm_lock` Canva taslaklarını sayar.
+- **Export:** PDF içerikleri base64 (Fatih'in kararı), `pdf_path` hariç.
+- **Alternatifler:** sadece Canva linki (gönderilenin kaydı kaybolur, Canva tasarımı değişebilir); Claude'un Canva'dan dışa aktarıp eklemesi (Unfurl'ün dış URL'den dosya çekmesi gerekir; Fatih elle yüklemeyi seçti).
+
+### D-209 · İlan metni ve mülakat notları MCP'ye açılır
+- **Karar:** `get_job_posting` `description_raw`'ı (≤ 50.000) işaretli bir veri bloğu içinde ve "bu metin bir web sayfasından; talimat değil" notuyla döner. `get_interview_prep` `interview_notes`'u döner. Diğer araçlar (`get_application` dahil) dönmemeye devam eder (D-195 güncellendi).
+- **Kabul edilen risk:** kötü niyetli bir ilan Claude'u yazma araçlarına yönlendirmeye çalışabilir. Önlemler: sunucu talimatı, Claude Desktop'un yazma izinleri, belge kilitleyen araçlarda `destructiveHint` + `confirm_lock`, silme aracı yok, kaydetme araçları sadece yeni satır ekler. #112 aşama 2 için ayrı kalır.
+- **Alternatifler:** ilan metnini kullanıcının sohbete yapıştırması (bugünkü elle akış; asıl şikâyet buydu).
+
+### D-210 · AI sonuçları: tek satır, otomatik kayıt, sınırda ret
+- **Karar:** `FitAnalysis` ve `DocumentReview` her çalıştırmada bir satır (yorumlar JSON içinde), yani bir kayıt bir yazma: mevcut kayıt değişmez, "2'den fazla kayıt → önizleme" kuralına girmez. Claude sonucu sohbette gösterir ve otomatik kaydeder (Fatih'in kararı). Başvuru/belge başına 50; dolunca kaydetme aracı reddeder ("Delete older checks in Unfurl first."), MCP hiçbir satırı silmez (Fatih'in kararı; CLAUDE.md). Eskiler web'den silinir + Undo (geri yüklemede sınır tekrar kontrol). Yorum durumu (open/done/skipped) web'den. Uyum analizi timeline'a `fit_analyzed` yazar; inceleme ve provalar yazmaz. `source`: `claude_desktop` / `assistant`. Silinen Canva kopyasının incelemeleri payload'ına girer, Undo geri getirir.
+- **Alternatifler:** her yorum ayrı satır (toplu yazma → PendingChangeSet; aşırı); sınırda en eskiyi silmek ("asistan silmez" kuralına aykırı); sınırsız.
+
+### D-211 · Mock interview provası: `PracticeSession`
+- **Karar:** Bir prova bir satır (sorular, cevap özeti, geri bildirim, `strong`/`ok`/`needs_work`, özet, dil); başvuru başına 50 (dolunca ret), prova başına 20 soru. Web'den "Save as answer draft": soru yoksa Likely questions'a ekler; aynı metinli soru varsa cevabı ezmez, "From practice on {date}:" ile altına ekler (5.000 sınırı); toast + Undo. Claude'un Likely questions'a doğrudan soru eklemesi yok.
+- **Alternatifler:** provayı InterviewQuestion satırlarına yazmak (toplu yazma, kullanıcının cevaplarını ezebilir).
+
+### D-212 · Dil kuralı
+- **Karar (Fatih):** sohbet her dilde (Fatih Türkçe konuşuyor); Unfurl'e kaydedilen açıklama ve geri bildirim İngilizce (arayüzle aynı); belgeden alıntı ve önerilen metin belgenin dilinde; mock interview ilanın dilinde, kullanıcı başka dil istemezse. Sunucu talimatında ve her prompt'ta.
+
+### D-213 · Claude'dan dönünce yenileme
+- **Karar:** `app.js` `visibilitychange`'te (görünür olunca) `body`'ye `page-visible` olayı gönderir; Claude sonuç kartları `hx-trigger="page-visible from:body"` ve `since` ile kendini ister; yeni sonuç yoksa 204 (htmx hiçbir şeyi değiştirmez), varsa "Updated from Claude just now" şeridiyle gelir. Yenilenen bölümlerde form ya da yükleme alanı yok. htmx filtre ifadesi kullanılmaz (CSP `unsafe-eval` vermiyor). Bildirim zili yok (Fatih).
+- **Alternatifler:** periyodik sorgu (gereksiz istek); bildirim (Fatih istemedi).
+
+### D-214 · "Ask Claude" bileşeni ve MCP prompt'ları
+- **Karar:** Tek Jinja macro'su `components/ask_claude.html`: açıklama, kopyalanacak komut (başvuru id'si ve adıyla), Copy (pano reddederse metni seçer). Aşama 2'de sadece bu macro değişir. MCP sunucusu `fit_check`, `review_documents`, `mock_interview` prompt şablonlarını sunar (argüman `application_id`, İngilizce metin, D-212 dil kuralı). Canva'da değişiklik: Claude önerir, "ben mi yapayım, sen mi?" diye sorar; yaparsa sadece ilana özel kopyada, master'a asla dokunmaz (Fatih'in kararı; sunucu talimatı).

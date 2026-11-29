@@ -13,3 +13,5 @@ Screens: Login, Onboarding, Applications, ApplicationDetail (Apply in 3 steps: S
 Version 1 screens are kept in `_archive_v1/` for reference.
 
 All companies and the person (Jana Novak) are sample data.
+
+M15 (Canva documents + Claude Desktop flow, D-206): a separate clickable prototype with before/after-Claude states, owner only: https://claude.ai/artifact/CBJA6mGR8ZXAPcEJLmjLUF. Where it differs from `docs/plans/M15.md` (Canva title/thumbnail are not read from Canva; "Mark as applied" is not blocked by missing PDFs), the plan wins.
