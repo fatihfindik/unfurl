@@ -14,6 +14,7 @@ import re
 from fastapi import HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import func
+from sqlalchemy import update as sql_update
 from sqlmodel import Session, col, select
 
 from app.models import Application, ExternalDocument, User
@@ -260,30 +261,43 @@ def set_pdf(
 ) -> str | None:
     """Keep the PDF of a draft copy (committed). Returns the path of the PDF it replaces,
     which the caller deletes after this commit (D-208). Never on a locked copy."""
-    if document.is_locked:
-        raise DocumentLocked
     old = document.pdf_path
-    document.pdf_path = relative
-    document.pdf_name = name
-    document.pdf_size = size
-    document.pdf_uploaded_at = utcnow()
-    session.add(document)
-    session.commit()
-    session.refresh(document)
+    _write_if_draft(
+        session,
+        document,
+        pdf_path=relative,
+        pdf_name=name,
+        pdf_size=size,
+        pdf_uploaded_at=utcnow(),
+    )
     return old
 
 
 def remove_pdf(session: Session, document: ExternalDocument) -> str | None:
     """Forget the PDF of a draft copy (committed); returns its path for deleting."""
+    old = document.pdf_path
+    _write_if_draft(
+        session, document, pdf_path=None, pdf_name=None, pdf_size=None, pdf_uploaded_at=None
+    )
+    return old
+
+
+def _write_if_draft(session: Session, document: ExternalDocument, **values) -> None:
+    """Change the copy only while it is still a draft, checked in the same UPDATE: a
+    request that locks it at the same moment (Applied, "Lock as sent") wins, and this
+    one gets DocumentLocked (security review M15a2, L1). Committed."""
     if document.is_locked:
         raise DocumentLocked
-    old = document.pdf_path
-    document.pdf_path = document.pdf_name = document.pdf_size = None
-    document.pdf_uploaded_at = None
-    session.add(document)
+    result = session.exec(
+        sql_update(ExternalDocument)
+        .where(ExternalDocument.id == document.id, ExternalDocument.status == "draft")
+        .values(updated_at=utcnow(), **values)
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        raise DocumentLocked
     session.commit()
     session.refresh(document)
-    return old
 
 
 def unlock_after_undo(session: Session, document: ExternalDocument, locked_at) -> bool:

@@ -326,6 +326,10 @@ def pdf_upload(
     name = sent_pdf_service.display_name(upload.filename)
     try:
         old = canva_service.set_pdf(session, document, relative, name, len(upload.data))
+    except canva_service.DocumentLocked:
+        # Locked by another request a moment ago: the new file isn't needed.
+        sent_pdf_service.delete_file(relative)
+        raise HTTPException(status_code=409) from None
     except Exception:
         # The file was written but the database didn't take it: remove it again.
         sent_pdf_service.delete_file(relative)

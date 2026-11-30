@@ -35,7 +35,7 @@ TOO_BIG = "The PDF must be 10 MB or smaller."
 UNREADABLE = "We couldn't read this file."
 NO_ROOM = "You have used all the space for sent PDFs. Remove some old ones first."
 
-_PATH = re.compile(r"^sent/[0-9a-f]{32}\.pdf$")
+_PATH = re.compile(r"sent/[0-9a-f]{32}\.pdf")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -80,7 +80,7 @@ def save(data: bytes) -> str:
 def file_of(relative: str | None) -> Path | None:
     """The stored file, or None if it is missing or the path is not one we made (a
     broken or changed database value can't point anywhere else on the disk)."""
-    if not relative or not _PATH.match(relative):
+    if not relative or not _PATH.fullmatch(relative):
         return None
     path = (photo_service.upload_root() / relative).resolve()
     if path.parent != folder().resolve() or not path.is_file():
