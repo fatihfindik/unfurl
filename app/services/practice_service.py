@@ -273,6 +273,8 @@ def restore(session: Session, user: User, payload: dict) -> PracticeSession:
     row = trash_service.row_from(PracticeSession, payload)
     if not isinstance(row.items, list) or not all(isinstance(i, dict) for i in row.items):
         raise trash_service.CannotRestore
+    if type(row.application_id) is not int:
+        raise trash_service.CannotRestore
     application = session.get(Application, row.application_id)
     if application is None or application.user_id != user.id:
         raise trash_service.CannotRestore
