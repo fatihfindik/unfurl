@@ -19,9 +19,11 @@ from app.services import (
     canva_service,
     cover_letter_service,
     document_service,
+    fit_service,
     interview_prep_service,
     learning_service,
     profile_service,
+    review_service,
     trash_service,
     undo_service,
 )
@@ -58,6 +60,10 @@ def undo_delete(request: Request, session: DbSession, user: RequiredUser, data: 
                 raise trash_service.CannotRestore
             if kind == "cv":
                 document_service.restore_cv(session, user, payload)
+            elif kind == "fit_analysis":  # D-210
+                fit_service.restore(session, user, payload)
+            elif kind == "document_review":
+                review_service.restore(session, user, payload)
             elif kind == "external_document":  # D-207
                 canva_service.restore(session, user, payload)
             elif kind == "cover_letter":  # D-152

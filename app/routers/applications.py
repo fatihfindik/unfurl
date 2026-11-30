@@ -14,7 +14,7 @@ from sqlmodel import Session
 from starlette.datastructures import FormData
 
 from app.db import get_session
-from app.models import CoverLetter, CVDocument, User
+from app.models import CoverLetter, CVDocument, ExternalDocument, User
 from app.models.application import BOARD_STATUSES, MAX_DESCRIPTION
 from app.schemas.application import (
     ADD_JOB_STATUSES,
@@ -34,9 +34,11 @@ from app.services import (
     cover_letter_service,
     document_service,
     final_check_service,
+    fit_service,
     interview_prep_service,
     next_step_service,
     pdf_service,
+    review_service,
     undo_service,
 )
 from app.services.auth_service import require_user
@@ -533,11 +535,22 @@ def application_detail(
             )
         ]
     if context["tab"] == "apply":
+        # Claude's fit check and reviews (M15b, D-210).
+        context |= fit_context(session, user, application)
+        context |= reviews_context(session, user, application, context)
         # Apply › Final check (D-151): read-only checks of the documents shown above;
-        # in Canva mode the Canva copies and their PDFs (D-208).
+        # in Canva mode the Canva copies, their PDFs (D-208) and open comments.
         if context["canva_mode"]:
+            open_comments = sum(
+                review_service.open_count(context["reviews"][kind]["review"])
+                for kind in ("cv", "cover_letter")
+            )
             checks = final_check_service.run_canva(
-                application, context["canva_cv"], context["canva_letter"], 0, clock.today()
+                application,
+                context["canva_cv"],
+                context["canva_letter"],
+                open_comments,
+                clock.today(),
             )
         else:
             checks = final_check_service.run(
@@ -546,6 +559,141 @@ def application_detail(
         context["checks"] = checks
         context["checks_passed"], context["checks_total"] = final_check_service.summary(checks)
     return templates.TemplateResponse(request, "applications/detail.html", context)
+
+
+# --- Claude's results (M15b, D-210, D-213) ---------------------------------------------------
+
+
+def fit_context(session: Session, user: User, application, fresh: bool = False) -> dict:
+    fits = fit_service.history(session, user, application)
+    return {
+        "fit": fits[0] if fits else None,
+        "fit_earlier": fits[1:],
+        "verdict_names": fit_service.VERDICT_NAMES,
+        "fit_fresh": fresh,
+    }
+
+
+def review_context(session: Session, user: User, document, fresh: bool = False) -> dict:
+    reviews = review_service.history(session, user, document) if document else []
+    return {
+        "doc": document,
+        "review": reviews[0] if reviews else None,
+        "review_earlier": reviews[1:],
+        "review_fresh": fresh,
+    }
+
+
+def reviews_context(session: Session, user: User, application, context: dict) -> dict:
+    return {
+        "reviews": {
+            "cv": review_context(session, user, context["canva_cv"]),
+            "cover_letter": review_context(session, user, context["canva_letter"]),
+        }
+    }
+
+
+def newer_than(since: str, newest_id: int | None) -> bool:
+    """True when there is a result newer than the one the page shows (D-213)."""
+    try:
+        seen = int(since)
+    except ValueError:
+        seen = 0
+    return newest_id is not None and newest_id != seen
+
+
+@router.get("/applications/{application_id}/fit", response_class=HTMLResponse)
+def application_fit(
+    request: Request, session: DbSession, user: RequiredUser, application_id: str, since: str = "0"
+):
+    """The fit check card, asked for when the user comes back to the tab (D-213):
+    204 (nothing changes on the page) unless Claude saved a newer one meanwhile."""
+    application = application_service.get_owned_application(session, user, application_id)
+    context = fit_context(session, user, application, fresh=True)
+    if not newer_than(since, context["fit"].id if context["fit"] else None):
+        return Response(status_code=204)
+    context["application"] = application
+    return templates.TemplateResponse(request, "applications/_fit.html", context)
+
+
+@router.get("/applications/{application_id}/reviews/{kind}", response_class=HTMLResponse)
+def application_review(
+    request: Request,
+    session: DbSession,
+    user: RequiredUser,
+    application_id: str,
+    kind: str,
+    since: str = "0",
+):
+    """One Canva copy's review list, like application_fit (D-213)."""
+    if kind not in ("cv", "cover_letter"):
+        raise HTTPException(status_code=404)
+    application = application_service.get_owned_application(session, user, application_id)
+    document = application_service.current_canva(session, user, application, kind)
+    if document is None:
+        return Response(status_code=204)
+    context = review_context(session, user, document, fresh=True)
+    if not newer_than(since, context["review"].id if context["review"] else None):
+        return Response(status_code=204)
+    context |= {"application": application, "kind": kind}
+    return templates.TemplateResponse(request, "applications/_review.html", context)
+
+
+@router.post("/reviews/{review_id}/comments/{comment_id}", response_class=HTMLResponse)
+@limiter.limit("120/minute")
+def review_comment(
+    request: Request,
+    session: DbSession,
+    user: RequiredUser,
+    review_id: str,
+    comment_id: str,
+    data: SubmittedForm,
+):
+    """Tick a comment done, skip it or open it again; answers with the list."""
+    review = review_service.get_owned(session, user, review_id)
+    document = session.get(ExternalDocument, review.external_document_id)
+    if document is None or document.user_id != user.id:
+        raise HTTPException(status_code=404)
+    # The reviewed job must be the user's; the ticks then follow the job that uses the
+    # copy now, if another one does (test-writer M15b).
+    reviewed = application_service.get_owned_application(session, user, review.application_id)
+    application = application_service.job_using_canva(session, user, document) or reviewed
+    if application.archived:
+        raise HTTPException(status_code=409)
+    try:
+        review_service.set_status(session, user, review, comment_id, str(data.get("status", "")))
+    except review_service.Locked:
+        raise HTTPException(status_code=409) from None
+    context = review_context(session, user, document) | {
+        "application": application,
+        "kind": document.kind,
+    }
+    return templates.TemplateResponse(request, "applications/_review.html", context)
+
+
+def deleted_toast(message: str, user: User, copy_id: int) -> dict:
+    return page_events(
+        toast=message,
+        undo_url="/undo/delete",
+        undo_token=undo_service.make_delete_token(user, copy_id),
+    )
+
+
+@router.delete("/fit-analyses/{fit_id}")
+@limiter.limit("60/minute")
+def fit_delete(request: Request, session: DbSession, user: RequiredUser, fit_id: str):
+    """Delete an old fit check in the app (Claude never deletes; D-210), with Undo."""
+    fit = fit_service.get_owned(session, user, fit_id)
+    copy_id = fit_service.delete(session, user, fit)
+    return Response(status_code=204, headers=deleted_toast("Fit check deleted.", user, copy_id))
+
+
+@router.delete("/reviews/{review_id}")
+@limiter.limit("60/minute")
+def review_delete(request: Request, session: DbSession, user: RequiredUser, review_id: str):
+    review = review_service.get_owned(session, user, review_id)
+    copy_id = review_service.delete(session, user, review)
+    return Response(status_code=204, headers=deleted_toast("Review deleted.", user, copy_id))
 
 
 # --- Document drawer (D-166) ---------------------------------------------------------------

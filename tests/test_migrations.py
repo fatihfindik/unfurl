@@ -28,14 +28,14 @@ def test_upgrade_and_downgrade_run_cleanly(alembic_config):
     url = alembic_config.get_main_option("sqlalchemy.url")
 
     command.upgrade(alembic_config, "head")
-    assert current_revision(url) == "0025"
+    assert current_revision(url) == "0026"
 
     command.downgrade(alembic_config, "base")
     assert current_revision(url) is None
 
     # Running the chain again must also work (no leftovers from the downgrade).
     command.upgrade(alembic_config, "head")
-    assert current_revision(url) == "0025"
+    assert current_revision(url) == "0026"
 
 
 def test_models_and_migrations_are_in_sync(alembic_config):
@@ -131,3 +131,16 @@ def test_0025_adds_and_removes_canva_documents(alembic_config):
     assert "canva_cv_id" not in {c["name"] for c in inspector.get_columns("application")}
     assert "document_source" not in {c["name"] for c in inspector.get_columns("user")}
     engine.dispose()
+
+
+def test_0026_adds_and_removes_fit_analyses_and_reviews(alembic_config):
+    url = alembic_config.get_main_option("sqlalchemy.url")
+    command.upgrade(alembic_config, "0026")
+    with create_engine(url).connect() as connection:
+        tables = set(inspect(connection).get_table_names())
+    assert {"fitanalysis", "documentreview"} <= tables
+
+    command.downgrade(alembic_config, "0025")
+    with create_engine(url).connect() as connection:
+        tables = set(inspect(connection).get_table_names())
+    assert not {"fitanalysis", "documentreview"} & tables

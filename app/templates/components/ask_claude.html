@@ -1,0 +1,24 @@
+{#- "Ask Claude" (D-214): what to paste in Claude Desktop to get a result saved here.
+    The prompt holds only our own words and the application's number, never text from
+    a job page: pasted, it becomes the user's own instruction to Claude (security
+    review M15b, M1). Claude reads the job itself with get_job_posting.
+    Phase 1 runs in the Claude app through the local MCP server (D-206); in phase 2
+    only this macro changes (into a "Run" button). Copy uses the copyText helper of
+    app.js; if the clipboard is refused, the text field can be selected by hand.
+
+      ask_claude("ask-fit-12", "Check my fit for application #12 (PM, Acme) in Unfurl.",
+                 "Claude reads the posting and your Canva CV, then saves its verdict here.")
+-#}
+{% macro ask_claude(id, prompt, hint) %}
+  <div class="flex flex-col gap-2 rounded-lg border border-dashed border-border-dash px-3 py-3">
+    <p class="m-0 text-[13px] text-text-2">{{ hint }}</p>
+    <div class="flex min-w-0 items-center gap-2">
+      <label for="{{ id }}" class="sr-only">Prompt for Claude</label>
+      <input id="{{ id }}" type="text" readonly value="{{ prompt }}"
+             class="h-9 min-w-0 flex-1 rounded-lg border border-border bg-surface-2 px-2.5 font-mono text-xs text-text-2">
+      <button type="button" x-data="copyText" x-on:click="copy" data-source="{{ id }}"
+              class="inline-flex h-9 flex-none items-center rounded-lg border border-border-strong bg-surface px-3 text-[13px] font-semibold text-text hover:bg-muted">Copy</button>
+    </div>
+    <p class="m-0 text-xs text-text-3">Paste it in Claude Desktop, then come back to this tab: the result shows up here.</p>
+  </div>
+{% endmacro %}
