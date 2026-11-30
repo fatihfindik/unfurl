@@ -3,6 +3,7 @@
     Context: application, the documents context, step / step_title (next step),
     history (timeline lines). -#}
 {% from "applications/_document_block.html" import document_block with context %}
+{% from "applications/_canva_block.html" import canva_block with context %}
 <div id="progress" class="flex flex-col gap-4">
   <section aria-labelledby="progress-title" class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
     {%- if application.applied_at %}
@@ -13,9 +14,17 @@
       <p class="m-0 text-sm text-text-2">You did not apply to this job.</p>
     {%- endif %}
     <h3 class="m-0 text-[13px] font-bold text-text-2">CV</h3>
-    {{ document_block("progress", "cv", current_cv, masters, linkable, can_send, preview=True) }}
+    {%- if canva_mode %}
+      {{ canva_block("progress", "cv", canva_cv, canva_cv_choices, canva_masters.cv) }}
+    {%- else %}
+      {{ document_block("progress", "cv", current_cv, masters, linkable, can_send, preview=True) }}
+    {%- endif %}
     <h3 class="m-0 mt-1 text-[13px] font-bold text-text-2">Cover letter</h3>
-    {{ document_block("progress", "letter", current_letter, letter_masters, linkable_letters, can_send_letter, preview=True) }}
+    {%- if canva_mode %}
+      {{ canva_block("progress", "cover_letter", canva_letter, canva_letter_choices, canva_masters.cover_letter) }}
+    {%- else %}
+      {{ document_block("progress", "letter", current_letter, letter_masters, linkable_letters, can_send_letter, preview=True) }}
+    {%- endif %}
   </section>
 
   <section aria-labelledby="next-title" class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">

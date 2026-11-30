@@ -2,7 +2,7 @@
 
 Every table of the user has ON DELETE CASCADE (D-034), so deleting the user row
 deletes everything else in the same transaction. Files are not in the database:
-the profile photo is deleted after the commit.
+the profile photo and the sent PDFs (D-208) are deleted after the commit.
 """
 
 import logging
@@ -12,7 +12,7 @@ from sqlmodel import Session, delete, select
 
 from app.models import Profile, User
 from app.security import login_lockout
-from app.services import photo_service
+from app.services import photo_service, sent_pdf_service
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ def delete_account(session: Session, user: User) -> DeletedAccount | None:
     gone = DeletedAccount(email=user.email, full_name=user.full_name, verified=user.is_verified)
     user_id = user.id  # read now: the object is expired after the commit
     photo_path = session.exec(select(Profile.photo_path).where(Profile.user_id == user.id)).first()
+    # Before the rows go (cascade): the sent PDFs, kept or waiting for Undo (D-208).
+    pdf_paths = sent_pdf_service.paths_of_user(session, user.id)
 
     result = session.exec(delete(User).where(User.id == user.id))
     session.commit()
@@ -46,5 +48,10 @@ def delete_account(session: Session, user: User) -> DeletedAccount | None:
     except OSError:
         # The data is gone already; a file left behind is logged, not shown.
         logger.exception("Could not delete a photo file of a deleted account")
+    for path in pdf_paths:
+        try:
+            sent_pdf_service.delete_file(path)
+        except OSError:
+            logger.exception("Could not delete a sent PDF of a deleted account")
     login_lockout.clear_email(gone.email, user_id)
     return gone

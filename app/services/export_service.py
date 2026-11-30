@@ -46,7 +46,7 @@ from app.models import (
     User,
 )
 from app.models.base import utcnow
-from app.services import photo_service
+from app.services import photo_service, sent_pdf_service
 
 FORMAT = "unfurl-export"
 VERSION = 1
@@ -186,4 +186,32 @@ def stream(engine: Engine, user_id: int, now: dt.datetime | None = None) -> Iter
     for section in SECTIONS:
         yield f', "{section.key}": '
         yield from _array(engine, section, user_id)
+    yield ', "sent_pdfs": '
+    yield from _sent_pdfs(engine, user_id)
     yield "}"
+
+
+def _sent_pdfs(engine: Engine, user_id: int) -> Iterator[str]:
+    """The PDFs sent with applications (D-208), as base64, one file at a time (a user
+    may have up to 500 MB of them; none is held in memory longer than needed)."""
+    with Session(engine) as session:
+        rows = session.exec(
+            select(ExternalDocument.id, ExternalDocument.pdf_name, ExternalDocument.pdf_path)
+            .where(ExternalDocument.user_id == user_id, ExternalDocument.pdf_path.is_not(None))
+            .order_by(col(ExternalDocument.id))
+        ).all()
+    yield "["
+    first = True
+    for document_id, name, relative in rows:
+        path = sent_pdf_service.file_of(relative)
+        if path is None:
+            continue
+        item = {
+            "canva_document_id": document_id,
+            "name": name,
+            "media_type": "application/pdf",
+            "data": base64.b64encode(path.read_bytes()).decode("ascii"),
+        }
+        yield ("" if first else ", ") + json.dumps(item, ensure_ascii=False)
+        first = False
+    yield "]"

@@ -14,11 +14,13 @@ import re
 from fastapi import HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import func
+from sqlalchemy import update as sql_update
 from sqlmodel import Session, col, select
 
 from app.models import Application, ExternalDocument, User
+from app.models.base import as_utc, utcnow
 from app.models.external_document import KINDS, MAX_PER_USER, TITLE_TEXT
-from app.services import trash_service
+from app.services import sent_pdf_service, trash_service
 from app.services.application_service import MAX_ID
 
 KIND_NAMES = {"cv": "CV", "cover_letter": "Cover letter"}
@@ -254,6 +256,63 @@ def delete(session: Session, user: User, document: ExternalDocument) -> int:
     return item.id
 
 
+def set_pdf(
+    session: Session, document: ExternalDocument, relative: str, name: str, size: int
+) -> str | None:
+    """Keep the PDF of a draft copy (committed). Returns the path of the PDF it replaces,
+    which the caller deletes after this commit (D-208). Never on a locked copy."""
+    old = document.pdf_path
+    _write_if_draft(
+        session,
+        document,
+        pdf_path=relative,
+        pdf_name=name,
+        pdf_size=size,
+        pdf_uploaded_at=utcnow(),
+    )
+    return old
+
+
+def remove_pdf(session: Session, document: ExternalDocument) -> str | None:
+    """Forget the PDF of a draft copy (committed); returns its path for deleting."""
+    old = document.pdf_path
+    _write_if_draft(
+        session, document, pdf_path=None, pdf_name=None, pdf_size=None, pdf_uploaded_at=None
+    )
+    return old
+
+
+def _write_if_draft(session: Session, document: ExternalDocument, **values) -> None:
+    """Change the copy only while it is still a draft, checked in the same UPDATE: a
+    request that locks it at the same moment (Applied, "Lock as sent") wins, and this
+    one gets DocumentLocked (security review M15a2, L1). Committed."""
+    if document.is_locked:
+        raise DocumentLocked
+    result = session.exec(
+        sql_update(ExternalDocument)
+        .where(ExternalDocument.id == document.id, ExternalDocument.status == "draft")
+        .values(updated_at=utcnow(), **values)
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        raise DocumentLocked
+    session.commit()
+    session.refresh(document)
+
+
+def unlock_after_undo(session: Session, document: ExternalDocument, locked_at) -> bool:
+    """Undo of the action that locked this copy (D-159 exception): back to draft, only
+    if the lock is the one that action made (same locked_at). Not committed."""
+    if not document.is_locked or document.locked_at is None:
+        return False
+    if as_utc(document.locked_at).isoformat() != locked_at:
+        return False
+    document.status = "draft"
+    document.locked_at = None
+    session.add(document)
+    return True
+
+
 def restore(session: Session, user: User, payload: dict) -> ExternalDocument:
     """Undo of a delete: the document comes back as a new row, if that still fits
     (not committed: the Undo route commits)."""
@@ -266,6 +325,10 @@ def restore(session: Session, user: User, payload: dict) -> ExternalDocument:
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,40}", document.canva_design_id or ""):
         raise trash_service.CannotRestore
     document.canva_url = canva_url(document.canva_design_id)
+    # Its sent PDF waited on the disk for this Undo (D-208); only a path we made counts.
+    if sent_pdf_service.file_of(document.pdf_path) is None:
+        document.pdf_path = document.pdf_name = document.pdf_size = None
+        document.pdf_uploaded_at = None
     if by_design(session, user, document.canva_design_id) is not None:
         raise trash_service.CannotRestore
     if document.is_master and master_of(session, user, document.kind) is not None:

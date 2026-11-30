@@ -21,11 +21,24 @@
       </div>
       <div class="flex flex-wrap gap-3 text-[13px] font-semibold">
         <a href="{{ doc.canva_url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-link no-underline hover:underline">Edit in Canva {{ icon("external") }}<span class="sr-only">(opens Canva in a new tab)</span></a>
+        {%- if doc.pdf_path %}
+          <a href="/canva/{{ doc.id }}/pdf" class="text-link no-underline hover:underline">{{ "Sent PDF" if doc.is_locked else "PDF" }}</a>
+        {%- endif %}
         {%- if not doc.is_locked and not application.archived %}
           <button type="button" hx-delete="/applications/{{ application.id }}/canva-{{ route }}" hx-swap="none" hx-disabled-elt="this"
                   class="text-text-3 hover:text-text hover:underline">Change</button>
+          {#- Linked after the job was sent: lock it now (D-082, D-208). -#}
+          {%- if application.status in ("applied", "interview", "offer") %}
+            <button type="button" hx-post="/applications/{{ application.id }}/canva-{{ route }}/send" hx-swap="none" hx-disabled-elt="this"
+                    class="text-link hover:underline">Lock as sent</button>
+          {%- endif %}
         {%- endif %}
       </div>
+      {%- if doc.pdf_path %}
+        <span class="break-words text-xs text-text-3">{{ doc.pdf_name }} · {{ doc.pdf_size | filesizeformat }}</span>
+      {%- elif not doc.is_locked %}
+        <span class="text-xs text-text-3">No PDF yet: add the one you send in Final check.</span>
+      {%- endif %}
     </div>
   {%- elif not application.archived %}
     <div class="flex flex-col gap-2.5">

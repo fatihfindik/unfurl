@@ -1,16 +1,61 @@
-{#- Apply › Final check in Canva mode (D-207). The PDFs you send and their checks come
-    with M15a2 (D-208); for now: open the copies, apply, and mark the job as applied.
-    "Mark as applied" is the status picker's request, like _final_check.html.
-    Context: application, canva_cv, canva_letter. -#}
+{#- Apply › Final check in Canva mode (D-208): the checks, the PDFs you send, and
+    "I have applied". Unfurl can't read a Canva design, so the PDF you add here is the
+    record of what the company got; it is locked with the job. Nothing here blocks
+    (D-151). "Mark as applied" is the status picker's request, like _final_check.html.
+    Context: application, checks, checks_passed, checks_total, canva_cv, canva_letter. -#}
 {%- from "components/icons.html" import icon -%}
+<p class="m-0 text-sm text-text-2">{{ checks_passed }} of {{ checks_total }} passed</p>
+<ul class="m-0 flex list-none flex-col gap-2 p-0">
+  {%- for check in checks %}
+    <li class="flex items-start gap-3 rounded-lg bg-surface-2 px-3 py-2.5" data-check="{{ check.id }}" data-status="{{ check.status }}">
+      {%- if check.status == "ok" %}
+        <span aria-hidden="true" class="flex-none text-sm font-bold text-green-text">✓</span><span class="sr-only">Passed:</span>
+      {%- elif check.status == "missing" %}
+        <span aria-hidden="true" class="flex-none text-sm font-bold text-red-text">✕</span><span class="sr-only">Missing:</span>
+      {%- else %}
+        <span aria-hidden="true" class="flex-none text-sm font-bold text-amber-text">!</span><span class="sr-only">Check this:</span>
+      {%- endif %}
+      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span class="break-words text-[13px] font-semibold text-text">{{ check.title }}</span>
+        {%- if check.detail %}
+          <span class="break-words text-xs text-text-3">{{ check.detail }}</span>
+        {%- endif %}
+      </div>
+      {%- if check.fix_url %}
+        <a href="{{ check.fix_url }}" class="flex-none text-[13px] font-semibold text-link no-underline hover:underline">{{ check.fix_label }}</a>
+      {%- endif %}
+    </li>
+  {%- endfor %}
+</ul>
+
 {%- if not application.archived %}
   <div class="flex flex-col gap-3 rounded-lg border border-border px-4 py-3.5">
-    <strong class="text-sm">Ready? Send it yourself, then come back</strong>
-    <ol class="m-0 list-decimal space-y-1 pl-5 text-[13px] text-text-2">
-      <li>Download your documents as PDF in Canva.</li>
-      <li>Apply on the company's site or by email.</li>
-      <li>Mark it as applied here. We remind you to follow up.</li>
-    </ol>
+    <strong class="text-sm">The PDFs you send</strong>
+    <p class="m-0 text-[13px] text-text-3">Download them in Canva and add them here. They are locked with this job, so you always know what you sent.</p>
+    {%- for doc, label in [(canva_cv, "CV"), (canva_letter, "Cover letter")] if doc %}
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border-dash px-3 py-2.5" data-pdf="{{ 'cv' if doc.kind == 'cv' else 'cover_letter' }}">
+        <span class="min-w-0 break-words text-[13px] text-text-2">
+          {%- if doc.pdf_path %}
+            <span aria-hidden="true" class="font-bold text-green-text">✓</span> {{ label }}: <a href="/canva/{{ doc.id }}/pdf">{{ doc.pdf_name }}</a> · {{ doc.pdf_size | filesizeformat }}
+          {%- else %}
+            {{ label }}: no PDF yet
+          {%- endif %}
+        </span>
+        {%- if not doc.is_locked %}
+          <form hx-post="/canva/{{ doc.id }}/pdf" hx-encoding="multipart/form-data" hx-swap="none" hx-disabled-elt="find [type=submit]"
+                class="m-0 flex flex-wrap items-center gap-2">
+            <label for="pdf-{{ doc.id }}" class="sr-only">{{ label }} PDF</label>
+            <input id="pdf-{{ doc.id }}" type="file" name="pdf" accept="application/pdf,.pdf" required
+                   class="max-w-[220px] text-xs text-text-2 file:mr-2 file:rounded-md file:border file:border-border-strong file:bg-surface file:px-2 file:py-1 file:text-xs file:font-semibold">
+            <button type="submit" class="inline-flex h-8 items-center rounded-lg border border-border-strong bg-surface px-2.5 text-[13px] font-semibold text-text hover:bg-muted">{{ "Replace" if doc.pdf_path else "Add PDF" }}</button>
+            {%- if doc.pdf_path %}
+              <button type="button" hx-delete="/canva/{{ doc.id }}/pdf" hx-swap="none" hx-disabled-elt="this"
+                      class="text-[13px] font-semibold text-red-text hover:underline">Remove</button>
+            {%- endif %}
+          </form>
+        {%- endif %}
+      </div>
+    {%- endfor %}
     <div class="flex flex-wrap gap-2">
       {%- for doc, label in [(canva_cv, "CV"), (canva_letter, "Cover letter")] if doc %}
         <a href="{{ doc.canva_url }}" target="_blank" rel="noopener noreferrer"

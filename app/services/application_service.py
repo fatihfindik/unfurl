@@ -448,8 +448,13 @@ def made_since(session: Session, user: User, application: Application, before: d
     records and the CVs and letters it locked (for the Undo token, D-079/D-082/D-159)."""
     events = [e.id for e in events_of(session, application) if e.id > before.get("_newest", 0)]
     sent = [d for d in sent_documents(session, user, application) if d.id > before.get("_sent", 0)]
-    locked, locked_letters = [], []
+    locked, locked_letters, locked_external = [], [], []
     for record in sent:
+        if record.external_document_id is not None:  # a Canva copy (D-208)
+            document = session.get(ExternalDocument, record.external_document_id)
+            if document is not None and document.locked_at is not None:
+                locked_external.append([document.id, as_utc(document.locked_at).isoformat()])
+            continue
         if record.doc_type == "cover_letter":
             found, model, into = record.cover_letter_id, CoverLetter, locked_letters
         else:
@@ -462,6 +467,7 @@ def made_since(session: Session, user: User, application: Application, before: d
         "sent": [d.id for d in sent],
         "locked": locked,
         "locked_letters": locked_letters,
+        "locked_external": locked_external,
     }
 
 
@@ -564,7 +570,8 @@ def _undo_documents(session: Session, user: User, application: Application, extr
         sent = _token_ids(extra["sent"]) if "sent" in extra else []
         locked = extra["locked"] if "locked" in extra else []
         locked_letters = extra["locked_letters"] if "locked_letters" in extra else []
-        for pairs in (locked, locked_letters):
+        locked_external = extra["locked_external"] if "locked_external" in extra else []
+        for pairs in (locked, locked_letters, locked_external):
             if not isinstance(pairs, list):
                 raise NothingToUndo
             for pair in pairs:
@@ -607,6 +614,17 @@ def _undo_documents(session: Session, user: User, application: Application, extr
             and letter.application_id == application.id
         ):
             cover_letter_service.unlock_after_undo(session, letter, pair[1])
+    if locked_external:
+        from app.services import canva_service  # it imports this module
+
+        for pair in locked_external:
+            document = session.get(ExternalDocument, pair[0])
+            if (
+                document is not None
+                and document.user_id == user.id
+                and document.application_id == application.id
+            ):
+                canva_service.unlock_after_undo(session, document, pair[1])
     _undo_link(session, user, application, extra, "cv", CVDocument, "cv_id")
     _undo_link(session, user, application, extra, "letter", CoverLetter, "cover_letter_id")
     _undo_link(session, user, application, extra, "canva_cv", ExternalDocument, "canva_cv_id")
@@ -824,11 +842,50 @@ def lock_sent_letter(
     return sent
 
 
+def lock_sent_canva(
+    session: Session, user: User, application: Application, kind: str
+) -> ApplicationDocument | None:
+    """The same for a Canva copy (D-208): lock it if it is still a draft and keep what
+    was sent: the title, the link and the PDF's name and size (the PDF itself stays
+    with the copy; its path is never copied). Not committed."""
+    document = current_canva(session, user, application, kind)
+    if document is None or document.is_locked:
+        return None
+    document.status = "locked"
+    document.locked_at = utcnow()
+    session.add(document)
+    sent = ApplicationDocument(
+        user_id=user.id,
+        application_id=application.id,
+        doc_type=kind,
+        external_document_id=document.id,
+        content_snapshot={
+            "source": "canva",
+            "title": document.title,
+            "canva_url": document.canva_url,
+            "pdf_name": document.pdf_name,
+            "pdf_size": document.pdf_size,
+        },
+        sent_at=document.locked_at,
+    )
+    session.add(sent)
+    _add_event(
+        session,
+        application,
+        "document_linked",
+        message=f"{document.title} locked: this is what you sent",
+    )
+    return sent
+
+
 def lock_sent_documents(session: Session, user: User, application: Application) -> None:
     """A job was sent: lock its CV and its cover letter, the ones still drafts
-    (D-082, D-159). Not committed: part of the status change."""
+    (D-082, D-159), Unfurl's or Canva's (D-208). Not committed: part of the status
+    change."""
     lock_sent_cv(session, user, application)
     lock_sent_letter(session, user, application)
+    lock_sent_canva(session, user, application, "cv")
+    lock_sent_canva(session, user, application, "cover_letter")
 
 
 def link_cv(
@@ -1049,6 +1106,19 @@ def canva_copies_for_linking(
             .order_by(col(ExternalDocument.updated_at).desc())
         )
     )
+
+
+def send_canva(
+    session: Session, user: User, application: Application, kind: str
+) -> ApplicationEvent:
+    """ "Lock as sent" for a Canva copy linked after the job was sent (D-208)."""
+    if application.status not in SENT_STATUSES or application.archived:
+        raise CannotLink
+    if lock_sent_canva(session, user, application, kind) is None:
+        raise CannotLink
+    session.commit()
+    session.refresh(application)
+    return newest_event(session, application)
 
 
 def send_cv(session: Session, user: User, application: Application) -> ApplicationEvent:

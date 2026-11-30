@@ -220,7 +220,11 @@ def undo_events(
     holds what changed, from the note taken before the action."""
     after = application_service.note(session, user, application)
     made = application_service.made_since(session, user, application, before)
-    extra = {key: made[key] for key in ("sent", "locked", "locked_letters") if made[key]}
+    extra = {
+        key: made[key]
+        for key in ("sent", "locked", "locked_letters", "locked_external")
+        if made[key]
+    }
     extra |= created or {}
     token = undo_service.make_change_token(
         user,
@@ -529,10 +533,16 @@ def application_detail(
             )
         ]
     if context["tab"] == "apply":
-        # Apply › Final check (D-151): read-only checks of the documents shown above.
-        checks = final_check_service.run(
-            application, context["current_cv"], context["current_letter"], clock.today()
-        )
+        # Apply › Final check (D-151): read-only checks of the documents shown above;
+        # in Canva mode the Canva copies and their PDFs (D-208).
+        if context["canva_mode"]:
+            checks = final_check_service.run_canva(
+                application, context["canva_cv"], context["canva_letter"], 0, clock.today()
+            )
+        else:
+            checks = final_check_service.run(
+                application, context["current_cv"], context["current_letter"], clock.today()
+            )
         context["checks"] = checks
         context["checks_passed"], context["checks_total"] = final_check_service.summary(checks)
     return templates.TemplateResponse(request, "applications/detail.html", context)
@@ -1092,6 +1102,27 @@ def application_canva_link(
     return Response(
         status_code=204,
         headers=undo_events(session, user, application, [event], before, toast, created),
+    )
+
+
+@router.post("/applications/{application_id}/canva-{kind}/send")
+@limiter.limit("60/minute")
+def application_canva_send(
+    request: Request, session: DbSession, user: RequiredUser, application_id: str, kind: str
+):
+    """ "Lock as sent" for a Canva copy linked after the job was sent (D-208)."""
+    if kind not in CANVA_KINDS:
+        raise HTTPException(status_code=404)
+    application = application_service.get_owned_application(session, user, application_id)
+    before = application_service.note(session, user, application)
+    try:
+        event = application_service.send_canva(session, user, application, CANVA_KINDS[kind])
+    except application_service.CannotLink:
+        raise HTTPException(status_code=409) from None
+    message = "CV locked as sent." if kind == "cv" else "Cover letter locked as sent."
+    return Response(
+        status_code=204,
+        headers=undo_events(session, user, application, [event], before, message),
     )
 
 
