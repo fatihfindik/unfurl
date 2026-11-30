@@ -1,0 +1,102 @@
+{#- Apply › ① Should I apply? (SPEC §6.7, D-210): Claude's newest fit check, saved from
+    Claude Desktop (D-206). Coming back to the tab asks for a newer one (D-213):
+    page-visible → GET …/fit?since=<newest id>; 204 when there is none, so nothing
+    here is replaced. No form inside: only buttons.
+    Context: application, fit (newest or None), fit_earlier, verdict_names, fit_fresh. -#}
+{%- from "components/ask_claude.html" import ask_claude -%}
+{%- set verdict_colours = {
+  "strong_apply": "text-green-text", "apply": "text-green-text",
+  "stretch": "text-amber-text", "skip": "text-red-text",
+} %}
+{%- set severity_classes = {
+  "critical": "bg-red-bg text-red-text", "moderate": "bg-amber-bg text-amber-text",
+  "minor": "bg-muted text-text-2",
+} %}
+<section id="claude-fit" aria-labelledby="fit-title"
+         hx-get="/applications/{{ application.id }}/fit?since={{ fit.id if fit else 0 }}"
+         hx-trigger="page-visible from:body" hx-swap="outerHTML"
+         class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
+  {%- if fit_fresh %}
+    <p role="status" class="m-0 rounded-lg bg-green-bg px-3 py-2 text-[13px] font-semibold text-green-text">↻ Updated from Claude just now</p>
+  {%- endif %}
+  <div class="flex items-center gap-3">
+    {%- if fit %}
+      <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-green-bg text-sm font-bold text-green-text">✓</span>
+    {%- else %}
+      <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-accent-bg-2 text-sm font-bold text-accent-text">1</span>
+    {%- endif %}
+    <h2 id="fit-title" class="m-0 text-[15px] font-bold">Should I apply?</h2>
+  </div>
+
+  {%- if fit %}
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <span class="text-xl font-bold {{ verdict_colours.get(fit.verdict, 'text-text') }}">{{ verdict_names.get(fit.verdict, fit.verdict) }}</span>
+      {%- if fit.score is not none %}<span class="text-sm font-semibold text-text-2">Fit {{ fit.score }}/100</span>{% endif %}
+      <span class="text-xs text-text-3">by Claude · {{ fit.created_at | time_ago }}</span>
+    </div>
+    <p class="m-0 whitespace-pre-line break-words text-sm text-text-2">{{ fit.summary }}</p>
+    <div class="grid gap-4 md:grid-cols-2">
+      <div class="flex min-w-0 flex-col gap-2">
+        <h3 class="m-0 text-[13px] font-bold">What matches</h3>
+        {%- if fit.matched %}
+          <ul class="m-0 flex list-none flex-col gap-2 p-0">
+            {%- for item in fit.matched %}
+              <li class="flex gap-2 text-[13px]"><span aria-hidden="true" class="font-bold text-green-text">✓</span>
+                <span class="min-w-0 break-words"><strong>{{ item.requirement }}</strong>{% if item.evidence %}<span class="text-text-3"> · {{ item.evidence }}</span>{% endif %}</span></li>
+            {%- endfor %}
+          </ul>
+        {%- else %}<p class="m-0 text-[13px] text-text-3">Nothing listed.</p>{% endif %}
+      </div>
+      <div class="flex min-w-0 flex-col gap-2">
+        <h3 class="m-0 text-[13px] font-bold">Gaps</h3>
+        {%- if fit.missing %}
+          <ul class="m-0 flex list-none flex-col gap-2 p-0">
+            {%- for item in fit.missing %}
+              <li class="flex flex-col gap-0.5 text-[13px]">
+                <span class="flex flex-wrap items-center gap-2"><strong class="break-words">{{ item.requirement }}</strong>
+                  <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold {{ severity_classes.get(item.severity, 'bg-muted text-text-2') }}">{{ item.severity }}</span></span>
+                {%- if item.suggestion %}<span class="break-words text-text-3">{{ item.suggestion }}</span>{% endif %}
+              </li>
+            {%- endfor %}
+          </ul>
+        {%- else %}<p class="m-0 text-[13px] text-text-3">No gaps listed.</p>{% endif %}
+      </div>
+    </div>
+    {%- if fit.talking_points %}
+      <div class="flex flex-col gap-1">
+        <h3 class="m-0 text-[13px] font-bold">For the interview</h3>
+        <ul class="m-0 flex flex-col gap-1 pl-5 text-[13px] text-text-2">
+          {%- for point in fit.talking_points %}<li class="break-words">{{ point }}</li>{% endfor %}
+        </ul>
+      </div>
+    {%- endif %}
+  {%- else %}
+    <p class="m-0 text-sm text-text-2">Not checked yet. Ask Claude whether this job fits you, or decide yourself.</p>
+  {%- endif %}
+
+  {%- if not application.archived %}
+    {{ ask_claude("ask-fit-" ~ application.id,
+         "Check my fit for application #" ~ application.id ~ " (" ~ application.job_title ~ ", " ~ application.company ~ ") in Unfurl.",
+         "Claude reads the posting from Unfurl and your CV from Canva, tells you what fits, and saves its verdict here." if not fit else "Changed your CV or want a second opinion? Ask again; the newest check is shown here.") }}
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="button" hx-post="/applications/{{ application.id }}/archive" hx-swap="none" hx-disabled-elt="this"
+              class="inline-flex h-9 items-center rounded-lg border border-border-strong bg-surface px-3 text-sm font-semibold text-text hover:bg-muted">Skip this job</button>
+      <a href="#prepare" class="inline-flex h-9 items-center rounded-lg bg-[#4F46E5] px-3 text-sm font-semibold text-white no-underline hover:bg-[#4338CA]">I'll apply →</a>
+    </div>
+  {%- endif %}
+
+  {%- if fit_earlier %}
+    <details class="group">
+      <summary class="cursor-pointer list-none text-[13px] font-semibold text-link">Earlier checks ({{ fit_earlier | length }})</summary>
+      <ul class="m-0 mt-2 flex list-none flex-col divide-y divide-border p-0">
+        {%- for old in fit_earlier %}
+          <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
+            <span class="min-w-0 break-words"><strong>{{ verdict_names.get(old.verdict, old.verdict) }}</strong>{% if old.score is not none %} · {{ old.score }}/100{% endif %} · <span class="text-text-3">{{ old.created_at | time_ago }}</span></span>
+            <button type="button" hx-delete="/fit-analyses/{{ old.id }}" hx-swap="none" hx-disabled-elt="this"
+                    class="text-[13px] font-semibold text-red-text hover:underline">Delete</button>
+          </li>
+        {%- endfor %}
+      </ul>
+    </details>
+  {%- endif %}
+</section>

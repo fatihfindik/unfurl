@@ -1,4 +1,5 @@
-{#- The Apply tab (SPEC §6.7, D-165): ① Prepare documents → ② Final check.
+{#- The Apply tab (SPEC §6.7, D-165, D-210): ① Should I apply? (Claude's fit check) →
+    ② Prepare documents → ③ Final check.
     Prepare is done once a CV is linked (the letter is optional); it then folds up and
     Final check opens. An archived job shows the steps without their actions.
     Context: application and the documents context (see detail_context). -#}
@@ -11,7 +12,10 @@
     <p class="m-0 rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm text-text-2">This job is archived. Restore it to prepare documents.</p>
   {%- endif %}
 
-  {#- ① Prepare documents. Folded when done; "Show" opens it again (a reload folds it
+  {#- ① Should I apply? Claude's newest fit check (M15b). Never blocks anything. -#}
+  {% include "applications/_fit.html" %}
+
+  {#- ② Prepare documents. Folded when done; "Show" opens it again (a reload folds it
       again, D-165). -#}
   <details id="prepare" class="group rounded-xl border border-border bg-surface p-5"{% if not prepared %} open{% endif %}>
     <summary class="flex cursor-pointer list-none items-center justify-between gap-3">
@@ -19,7 +23,7 @@
         {%- if prepared %}
           <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-green-bg text-sm font-bold text-green-text">✓</span>
         {%- else %}
-          <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-accent-bg-2 text-sm font-bold text-accent-text">1</span>
+          <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-accent-bg-2 text-sm font-bold text-accent-text">2</span>
         {%- endif %}
         <span class="flex flex-col gap-0.5">
           <strong class="text-[15px]">Prepare documents</strong>
@@ -42,12 +46,22 @@
       <h3 class="m-0 text-[13px] font-bold text-text-2">CV</h3>
       {%- if canva_mode %}
         {{ canva_block("prepare", "cv", canva_cv, canva_cv_choices, canva_masters.cv) }}
+        {%- if canva_cv %}
+          {%- with kind="cv", doc=reviews.cv.doc, review=reviews.cv.review, review_earlier=reviews.cv.review_earlier, review_fresh=False %}
+            {% include "applications/_review.html" %}
+          {%- endwith %}
+        {%- endif %}
       {%- else %}
         {{ document_block("prepare", "cv", current_cv, masters, linkable, can_send, preview=True) }}
       {%- endif %}
       <h3 class="m-0 mt-1 text-[13px] font-bold text-text-2">Cover letter <span class="font-normal text-text-3">· optional</span></h3>
       {%- if canva_mode %}
         {{ canva_block("prepare", "cover_letter", canva_letter, canva_letter_choices, canva_masters.cover_letter) }}
+        {%- if canva_letter %}
+          {%- with kind="cover_letter", doc=reviews.cover_letter.doc, review=reviews.cover_letter.review, review_earlier=reviews.cover_letter.review_earlier, review_fresh=False %}
+            {% include "applications/_review.html" %}
+          {%- endwith %}
+        {%- endif %}
       {%- else %}
         {{ document_block("prepare", "letter", current_letter, letter_masters, linkable_letters, can_send_letter, preview=True) }}
       {%- endif %}
@@ -58,7 +72,7 @@
   <section id="final-check" aria-labelledby="final-check-title"
            class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5{% if not prepared %} opacity-60{% endif %}">
     <div class="flex items-center gap-3">
-      <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-muted text-sm font-bold text-text-2">2</span>
+      <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-muted text-sm font-bold text-text-2">3</span>
       <h2 id="final-check-title" class="m-0 text-[15px] font-bold">Final check</h2>
     </div>
     {%- if not prepared %}

@@ -520,3 +520,10 @@ document.addEventListener("DOMContentLoaded", () => {
   url.searchParams.delete("unlock");
   window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
 });
+
+// Back from Claude Desktop (D-213): when the tab is shown again, the parts that show
+// Claude's results ask the server for a newer one (hx-trigger="page-visible from:body";
+// the server answers 204 when there is none, so nothing is replaced).
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") htmx.trigger(document.body, "page-visible");
+});

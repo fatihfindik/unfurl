@@ -250,6 +250,10 @@ def delete(session: Session, user: User, document: ExternalDocument) -> int:
         select(Application.id).where(Application.user_id == user.id, column == document.id)
     ).first()
     payload["_used_by"] = used_by
+    # Its reviews go with it and come back with Undo (D-210).
+    from app.services import review_service
+
+    payload["_reviews"] = review_service.payloads_of(session, document)
     item = trash_service.remember(session, user, "external_document", payload)
     session.delete(document)
     session.commit()
@@ -346,6 +350,9 @@ def restore(session: Session, user: User, payload: dict) -> ExternalDocument:
             document.application_id = None
     session.add(document)
     session.flush()
+    from app.services import review_service
+
+    review_service.restore_for(session, user, document, payload.get("_reviews"))
     application = owned_application(session, user, payload.get("_used_by"))
     # Only into an empty place of a job that wasn't sent meanwhile; and one kind has
     # one linked document, Unfurl's or Canva's (D-207).

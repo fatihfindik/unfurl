@@ -14,6 +14,7 @@ SQLModel.metadata.naming_convention = {
 }
 
 # Imported after the naming convention is set, so the tables use it.
+from app.models.ai_result import DocumentReview, FitAnalysis  # noqa: E402
 from app.models.api_token import ApiToken  # noqa: E402
 from app.models.application import (  # noqa: E402
     Application,
@@ -57,10 +58,12 @@ __all__ = [
     "CoverLetter",
     "CVDocument",
     "DeletedItem",
+    "DocumentReview",
     "ExternalDocument",
     "Certification",
     "Education",
     "Experience",
+    "FitAnalysis",
     "InterviewQuestion",
     "InterviewStory",
     "LanguageSkill",
