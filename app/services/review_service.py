@@ -197,13 +197,37 @@ def restore(session: Session, user: User, payload: dict) -> DocumentReview:
     if payload.get("user_id") != user.id:
         raise trash_service.CannotRestore
     review = trash_service.row_from(DocumentReview, payload)
+    if not _sound(review):
+        raise trash_service.CannotRestore
     document = session.get(ExternalDocument, review.external_document_id)
     if document is None or document.user_id != user.id:
+        raise trash_service.CannotRestore
+    application = session.get(Application, review.application_id)
+    if application is None or application.user_id != user.id:
         raise trash_service.CannotRestore
     if _count(session, document) >= MAX_PER_DOCUMENT:
         raise trash_service.CannotRestore
     session.add(review)
     return review
+
+
+def _sound(review: DocumentReview) -> bool:
+    """A restored review has the shape save() writes: a list of comments with an id
+    and a known status (a broken copy never reaches the page, test-writer M15b)."""
+    comments = review.comments
+    if not isinstance(comments, list) or not comments or len(comments) > 30:
+        return False
+    return (
+        all(
+            isinstance(c, dict)
+            and type(c.get("id")) is int
+            and c.get("status") in COMMENT_STATUSES
+            and isinstance(c.get("text"), str)
+            for c in comments
+        )
+        and isinstance(review.external_document_id, int)
+        and isinstance(review.application_id, int)
+    )
 
 
 def payloads_of(session: Session, document: ExternalDocument) -> list[dict]:
@@ -226,6 +250,8 @@ def restore_for(session: Session, user: User, document: ExternalDocument, payloa
             continue
         review = trash_service.row_from(DocumentReview, payload)
         review.external_document_id = document.id
+        if not _sound(review):
+            continue
         if review.application_id is not None:
             owner = session.get(Application, review.application_id)
             if owner is None or owner.user_id != user.id:

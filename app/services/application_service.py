@@ -1027,6 +1027,14 @@ def place_is_free(application: Application, kind: str) -> bool:
     )
 
 
+def job_using_canva(session: Session, user: User, document: ExternalDocument) -> Application | None:
+    """The user's application that uses this Canva copy now, or None."""
+    field = getattr(Application, CANVA_FIELDS.get(document.kind, "canva_cv_id"))
+    return session.exec(
+        select(Application).where(Application.user_id == user.id, field == document.id)
+    ).first()
+
+
 def link_canva(
     session: Session, user: User, application: Application, document: ExternalDocument
 ) -> ApplicationEvent:

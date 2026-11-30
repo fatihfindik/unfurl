@@ -651,14 +651,19 @@ def review_comment(
 ):
     """Tick a comment done, skip it or open it again; answers with the list."""
     review = review_service.get_owned(session, user, review_id)
-    application = application_service.get_owned_application(session, user, review.application_id)
+    document = session.get(ExternalDocument, review.external_document_id)
+    if document is None or document.user_id != user.id:
+        raise HTTPException(status_code=404)
+    # The reviewed job must be the user's; the ticks then follow the job that uses the
+    # copy now, if another one does (test-writer M15b).
+    reviewed = application_service.get_owned_application(session, user, review.application_id)
+    application = application_service.job_using_canva(session, user, document) or reviewed
     if application.archived:
         raise HTTPException(status_code=409)
     try:
         review_service.set_status(session, user, review, comment_id, str(data.get("status", "")))
     except review_service.Locked:
         raise HTTPException(status_code=409) from None
-    document = session.get(ExternalDocument, review.external_document_id)
     context = review_context(session, user, document) | {
         "application": application,
         "kind": document.kind,
