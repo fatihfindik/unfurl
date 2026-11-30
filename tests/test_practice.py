@@ -377,3 +377,59 @@ def test_the_export_has_practice_sessions(auth_client, session, user, job):
 
     data = json.loads(response.content)
     assert data["practice_sessions"][0]["summary"] == "Solid start."
+
+
+# --- Security review M15c -------------------------------------------------------------------
+
+
+def test_the_same_item_is_kept_once(auth_client, session, engine, user, job):
+    # E1
+    session_id = save(session, user, job)["session_id"]
+    url = f"/practice/{session_id}/items/0/save-answer"
+    auth_client.post(url, headers=headers(auth_client))
+
+    again = auth_client.post(url, headers=headers(auth_client))
+
+    assert again.status_code == 409
+    (question,) = likely(engine, job)
+    assert question.answer == "Backend developer, built Unfurl."
+
+
+def test_undo_lets_the_item_be_kept_again(auth_client, session, engine, user, job):
+    # E2
+    session_id = save(session, user, job)["session_id"]
+    url = f"/practice/{session_id}/items/0/save-answer"
+    response = auth_client.post(url, headers=headers(auth_client))
+    auth_client.post(
+        "/undo/delete", data={"token": toast(response)["undo_token"]}, headers=headers(auth_client)
+    )
+
+    with Session(engine) as check:
+        assert check.get(PracticeSession, session_id).items[0]["saved_question_id"] is None
+    assert auth_client.post(url, headers=headers(auth_client)).status_code == 204
+
+
+def test_undo_keeps_a_renamed_question(auth_client, session, engine, user, job):
+    session_id = save(session, user, job)["session_id"]
+    response = auth_client.post(
+        f"/practice/{session_id}/items/0/save-answer", headers=headers(auth_client)
+    )
+    with Session(engine) as change:
+        question = change.exec(select(InterviewQuestion)).one()
+        question.text = "Introduce yourself."
+        change.add(question)
+        change.commit()
+
+    auth_client.post(
+        "/undo/delete", data={"token": toast(response)["undo_token"]}, headers=headers(auth_client)
+    )
+
+    assert [q.text for q in likely(engine, job)] == ["Introduce yourself."]
+
+
+def test_the_newest_session_can_be_deleted(auth_client, session, user, job):
+    session_id = save(session, user, job)["session_id"]
+
+    html = auth_client.get(f"/applications/{job.id}?tab=interview").text
+
+    assert f'hx-delete="/practice/{session_id}"' in html

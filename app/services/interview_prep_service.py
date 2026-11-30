@@ -148,6 +148,15 @@ def _next_position(session: Session, user: User, application_id: int, kind: str)
 # --- Reading ------------------------------------------------------------------------
 
 
+def count_questions(session: Session, user: User, application: Application) -> int:
+    """Questions of both kinds on the application (MAX_QUESTIONS)."""
+    return _count(session, user, application.id)
+
+
+def next_position(session: Session, user: User, application: Application, kind: str) -> int:
+    return _next_position(session, user, application.id, kind)
+
+
 def get_owned_question(
     session: Session, user: User, application: Application, question_id
 ) -> InterviewQuestion:
