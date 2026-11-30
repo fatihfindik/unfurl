@@ -37,14 +37,14 @@ class Locked(Exception):
 
 
 class Comment(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     where: str = Field(default="", max_length=80)
     text: str = Field(min_length=1, max_length=500)
     suggestion: str = Field(default="", max_length=1000)
 
 
 class ReviewInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     comments: list[Comment] = Field(min_length=1, max_length=30)
     summary: str = Field(default="", max_length=600)
 

@@ -44,20 +44,20 @@ def _clean(value: str) -> str:
 
 
 class Matched(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     requirement: str = Field(min_length=1, max_length=200)
     evidence: str = Field(default="", max_length=500)
 
 
 class Missing(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     requirement: str = Field(min_length=1, max_length=200)
     severity: Literal["critical", "moderate", "minor"] = "moderate"
     suggestion: str = Field(default="", max_length=500)
 
 
 class CheckedDocument(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=120)
     design_id: str = Field(default="", max_length=40)
 
@@ -65,7 +65,7 @@ class CheckedDocument(BaseModel):
 class FitInput(BaseModel):
     """What save_fit_analysis takes (lengths and list sizes per SPEC §5.7)."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     verdict: Literal["strong_apply", "apply", "stretch", "skip"]
     summary: str = Field(min_length=1, max_length=600)
     score: int | None = Field(default=None, ge=0, le=100)

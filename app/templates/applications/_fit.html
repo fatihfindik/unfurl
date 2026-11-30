@@ -76,7 +76,7 @@
 
   {%- if not application.archived %}
     {{ ask_claude("ask-fit-" ~ application.id,
-         "Check my fit for application #" ~ application.id ~ " (" ~ application.job_title ~ ", " ~ application.company ~ ") in Unfurl.",
+         "Check my fit for application #" ~ application.id ~ " in Unfurl.",
          "Claude reads the posting from Unfurl and your CV from Canva, tells you what fits, and saves its verdict here." if not fit else "Changed your CV or want a second opinion? Ask again; the newest check is shown here.") }}
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" hx-post="/applications/{{ application.id }}/archive" hx-swap="none" hx-disabled-elt="this"

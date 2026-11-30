@@ -61,7 +61,7 @@
     {%- endif %}
   {%- elif not doc.is_locked and not application.archived %}
     {{ ask_claude("ask-review-" ~ kind ~ "-" ~ application.id,
-         "Review my " ~ noun ~ " for application #" ~ application.id ~ " (" ~ application.job_title ~ ", " ~ application.company ~ ") in Unfurl.",
+         "Review my " ~ noun ~ " for application #" ~ application.id ~ " in Unfurl.",
          "Claude reads this Canva copy and the posting, and saves what to change here as a to-do list.") }}
   {%- endif %}
 </div>
