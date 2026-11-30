@@ -12,7 +12,9 @@
   "archived": "bg-text-3",
   "restored": "bg-text-3",
 } %}
-<section id="timeline" aria-labelledby="timeline-title" class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
+<section id="timeline" aria-labelledby="timeline-title"
+         hx-get="/applications/{{ application.id }}" hx-trigger="claude-results-changed from:body"
+         hx-select="#timeline" hx-swap="outerHTML" hx-disinherit="*" class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
   <h2 id="timeline-title" class="m-0 text-sm font-bold">Timeline</h2>
   <ol class="m-0 flex list-none flex-col p-0">
     {%- for item in timeline %}

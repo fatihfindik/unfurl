@@ -48,11 +48,11 @@
     {%- set tally = practice_counts(practice) %}
     <div class="flex flex-wrap items-center gap-2 text-xs">
       <span class="rounded-full bg-muted px-2 py-0.5 font-semibold text-text-2">{{ practice.items | length }} questions · {{ practice.created_at | time_ago }}</span>
-      <button type="button" hx-delete="/practice/{{ practice.id }}" hx-swap="none" hx-disabled-elt="this"
-              class="ml-auto font-semibold text-red-text hover:underline">Delete</button>
       {%- for rating in ("strong", "ok", "needs_work") if tally[rating] %}
         <span class="rounded-full px-2 py-0.5 font-semibold {{ rating_classes[rating] }}">{{ tally[rating] }} {{ rating_names[rating] | lower }}</span>
       {%- endfor %}
+      <button type="button" hx-delete="/practice/{{ practice.id }}" hx-swap="none" hx-disabled-elt="this"
+              class="ml-auto font-semibold text-red-text hover:underline">Delete</button>
     </div>
     {%- if practice.summary %}<p class="m-0 whitespace-pre-line break-words text-sm text-text-2">{{ practice.summary }}</p>{% endif %}
     {{ session_items(practice, not application.archived) }}

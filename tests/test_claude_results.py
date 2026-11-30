@@ -289,6 +289,8 @@ def test_tick_a_comment(auth_client, session, canva_user, job, copy):
 
     assert response.status_code == 200
     assert "1 of 2 done" in response.text
+    # The final check's "still open" count follows without a reload (manual test).
+    assert response.headers["HX-Trigger"] == "claude-results-changed"
     skip = auth_client.post(
         f"/reviews/{review_id}/comments/2", data={"status": "skipped"}, headers=headers(auth_client)
     )
@@ -351,6 +353,8 @@ def test_the_fit_card_is_only_sent_when_newer(auth_client, session, user, job):
     fresh = auth_client.get(f"/applications/{job.id}/fit?since=0")
     assert fresh.status_code == 200
     assert "Updated from Claude just now" in fresh.text
+    # The new "Fit check saved" timeline line shows up without a reload too.
+    assert fresh.headers["HX-Trigger"] == "claude-results-changed"
     assert auth_client.get(f"/applications/{job.id}/fit?since={fit_id}").status_code == 204
 
 
@@ -365,6 +369,14 @@ def test_the_review_list_is_only_sent_when_newer(auth_client, session, canva_use
         auth_client.get(f"/applications/{job.id}/reviews/cv?since={review_id}").status_code == 204
     )
     assert auth_client.get(f"/applications/{job.id}/reviews/photo").status_code == 404
+
+
+def test_final_check_and_timeline_refresh_after_claude(auth_client, canva_user, job, copy):
+    html = auth_client.get(f"/applications/{job.id}").text
+
+    assert html.count('hx-trigger="claude-results-changed from:body"') == 2
+    assert 'hx-select="#final-check" hx-swap="outerHTML" hx-disinherit="*"' in html
+    assert 'hx-select="#timeline" hx-swap="outerHTML" hx-disinherit="*"' in html
 
 
 def test_the_cards_have_no_form(auth_client, session, canva_user, job, copy):

@@ -339,6 +339,7 @@ def test_final_check_asks_for_the_pdf(auth_client, copy, job):
     html = auth_client.get(f"/applications/{job.id}").text
 
     assert 'data-check="cv_pdf" data-status="warn"' in html
+    assert "Add the CV PDF you send" in html  # not "cv" (manual test, 2026-11-30)
     assert 'data-check="letter_linked" data-status="warn"' in html
     assert f'hx-post="/canva/{copy.id}/pdf"' in html
 
