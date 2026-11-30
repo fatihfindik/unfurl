@@ -22,6 +22,7 @@ from app.services import (
     fit_service,
     interview_prep_service,
     learning_service,
+    practice_service,
     profile_service,
     review_service,
     trash_service,
@@ -60,6 +61,10 @@ def undo_delete(request: Request, session: DbSession, user: RequiredUser, data: 
                 raise trash_service.CannotRestore
             if kind == "cv":
                 document_service.restore_cv(session, user, payload)
+            elif kind == "practice_session":  # D-211
+                practice_service.restore(session, user, payload)
+            elif kind == "answer_draft":  # D-211: takes back "Save as answer draft"
+                practice_service.undo_answer_draft(session, user, payload)
             elif kind == "fit_analysis":  # D-210
                 fit_service.restore(session, user, payload)
             elif kind == "document_review":

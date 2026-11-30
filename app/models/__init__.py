@@ -34,6 +34,7 @@ from app.models.learning import (  # noqa: E402
     StudyLog,
 )
 from app.models.notification import Notification  # noqa: E402
+from app.models.practice import PracticeSession  # noqa: E402
 from app.models.profile import (  # noqa: E402
     Certification,
     Education,
@@ -50,6 +51,7 @@ from app.models.user import User  # noqa: E402
 
 __all__ = [
     "PendingChangeSet",
+    "PracticeSession",
     "SecurityCounter",
     "ApiToken",
     "Application",

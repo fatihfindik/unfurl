@@ -51,7 +51,14 @@ from app.models.user import normalize_email
 from app.schemas.application import InterviewForm, NextStepForm, NoteForm
 from app.schemas.learning import MAX_HOURS_PER_WEEK, MIN_SPENT_MINUTES, TARGET_YEARS, years_ahead
 from app.services import application_service as applications
-from app.services import canva_service, clock, fit_service, review_service
+from app.services import (
+    canva_service,
+    clock,
+    fit_service,
+    interview_prep_service,
+    practice_service,
+    review_service,
+)
 from app.services import change_set_service as changes
 from app.services import learning_service as learning
 from app.services import next_step_service as next_steps
@@ -1086,6 +1093,76 @@ def save_document_review(
     return {"saved": True, "review": _review_info(review)}
 
 
+# --- Mock interview practice (M15c, D-209, D-211) -----------------------------------------------
+
+
+def story_info(story) -> dict:
+    return {
+        "id": story.id,
+        "title": story.title,
+        "situation": _cut(story.situation),
+        "task": _cut(story.task),
+        "action": _cut(story.action),
+        "result": _cut(story.result),
+        "tags": story.tags,
+    }
+
+
+def get_interview_prep(session: Session, user: User, application_id: int) -> dict:
+    """Everything prepared for an application's interview: the interview, the likely
+    questions with the user's answer drafts, the questions to ask, the company and role
+    notes (D-209), the stories picked for it and the last practice sessions."""
+    job = _application(session, user, application_id)
+    questions = interview_prep_service.questions_of(session, user, job)
+    sessions = practice_service.history(session, user, job)[:3]
+    return {
+        "application_id": job.id,
+        "company": job.company,
+        "job_title": job.job_title,
+        "interview": interview_prep_service.interview_line(job) or None,
+        "likely_questions": [
+            {"category": q.category, "question": q.text, "answer_draft": _cut(q.answer)}
+            for q in questions["likely"]
+        ],
+        "questions_to_ask": [q.text for q in questions["to_ask"]],
+        "company_and_role_notes": _cut(job.interview_notes),
+        "stories": [story_info(s) for s in interview_prep_service.stories_of(session, user, job)],
+        "last_practice": [practice_service.summary_for_claude(row) for row in sessions],
+        "note": SAVED_NOTE,
+    }
+
+
+def list_stories(session: Session, user: User) -> dict:
+    """The user's interview stories (STAR) from My profile."""
+    return {
+        "stories": [story_info(s) for s in interview_prep_service.all_stories(session, user)],
+        "note": SAVED_NOTE,
+    }
+
+
+def save_practice_session(
+    session: Session,
+    user: User,
+    application_id: int,
+    items: list[dict],
+    summary: str = "",
+    language: str = "",
+) -> dict:
+    """Save a finished mock interview as one session (nothing is overwritten)."""
+    job = _application(session, user, application_id)
+    data = _form(
+        practice_service.PracticeInput,
+        {"items": items, "summary": summary or "", "language": language or ""},
+    )
+    try:
+        row = practice_service.save(session, user, job, data, source="claude_desktop")
+    except practice_service.Archived:
+        raise Failed("This application is archived; restore it in Unfurl first.") from None
+    except practice_service.Full:
+        raise Failed(practice_service.FULL) from None
+    return {"saved": True, "session_id": row.id, "questions": len(row.items)}
+
+
 DESCRIPTIONS = {
     "get_learning_plan": "The learning plan: goals with progress, overdue tasks, today's "
     "tasks, the next 7 days, streak and this week's hours.",
@@ -1165,6 +1242,16 @@ DESCRIPTIONS = {
     "save_document_review": "Save review comments on the Canva copy (kind cv or "
     "cover_letter) an application uses: comments [{where, text, suggestion}] (1-30) and "
     "an optional summary. The user ticks them off in Unfurl while editing in Canva.",
+    "get_interview_prep": "What is prepared for an application's interview: interview date, "
+    "likely questions with the user's answer drafts, questions to ask, company and role "
+    "notes, the STAR stories picked for it, and the last practice sessions (with the "
+    "questions that needed work).",
+    "list_stories": "The user's interview stories (STAR: situation, task, action, result) "
+    "from My profile.",
+    "save_practice_session": "Save a finished mock interview: items [{question, "
+    "answer_summary (short, in the user's words), feedback, rating strong|ok|needs_work}] "
+    "(1-20), an overall summary and the language it ran in. Adds a new session; at 50 per "
+    "application it is refused.",
     "update_application_status": "Change an application's status (saved, applied, "
     "interview, offer, rejected) or archive it, with an optional note. It clears a next "
     "step set by hand. Moving to applied, interview or offer locks the linked CV and "
@@ -1201,6 +1288,9 @@ TOOLS = [
     (get_fit_analysis, READ),
     (save_fit_analysis, WRITE),
     (save_document_review, WRITE),
+    (get_interview_prep, READ),
+    (list_stories, READ),
+    (save_practice_session, WRITE),
 ]
 
 
@@ -1230,7 +1320,26 @@ def review_documents_prompt(application_id: int) -> str:
     )
 
 
+def mock_interview_prompt(application_id: int, questions: int = 6) -> str:
+    count = max(1, min(int(questions), 20))
+    return (
+        f"Run a mock interview with me for application #{application_id} in Unfurl, "
+        f"{count} questions. 1) Read get_job_posting, get_interview_prep and my CV in Canva "
+        "(get_application_documents, then the Canva connector). 2) Ask one question at a "
+        "time, in the posting's language unless I ask otherwise; mix role, behavioural "
+        "(use my stories) and company questions, and include ones I needed work on last "
+        "time. 3) After each answer give short, honest feedback and a rating (strong, ok, "
+        "needs_work). 4) At the end, summarise and save the session with "
+        "save_practice_session."
+    )
+
+
 PROMPTS = [
+    (
+        mock_interview_prompt,
+        "mock_interview",
+        "Practise an interview for a job; Claude gives feedback and saves the session.",
+    ),
     (fit_check_prompt, "fit_check", "Should I apply? Check my fit for a job and save it."),
     (
         review_documents_prompt,

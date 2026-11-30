@@ -38,6 +38,7 @@ from app.services import (
     interview_prep_service,
     next_step_service,
     pdf_service,
+    practice_service,
     review_service,
     undo_service,
 )
@@ -525,6 +526,7 @@ def application_detail(
         context["tab"] = context["first_tab"]
     if context["tab"] == "interview":
         context |= interview_prep_service.tab_context(session, user, application)
+        context |= practice_context(session, user, application)
     if context["tab"] == "progress":
         # "How you applied" (D-167): the steps from the timeline, oldest first.
         source_name = SOURCE_NAMES.get(application.source, "Other")
@@ -694,6 +696,68 @@ def review_delete(request: Request, session: DbSession, user: RequiredUser, revi
     review = review_service.get_owned(session, user, review_id)
     copy_id = review_service.delete(session, user, review)
     return Response(status_code=204, headers=deleted_toast("Review deleted.", user, copy_id))
+
+
+# --- Mock interview practice (M15c, D-211) -----------------------------------------------------
+
+
+def practice_context(session: Session, user: User, application, fresh: bool = False) -> dict:
+    rows = practice_service.history(session, user, application)
+    return {
+        "practice": rows[0] if rows else None,
+        "practice_earlier": rows[1:],
+        "rating_names": practice_service.RATING_NAMES,
+        "practice_counts": practice_service.counts,
+        "practice_fresh": fresh,
+    }
+
+
+@router.get("/applications/{application_id}/practice", response_class=HTMLResponse)
+def application_practice(
+    request: Request, session: DbSession, user: RequiredUser, application_id: str, since: str = "0"
+):
+    """The practice card, when the user comes back to the tab (D-213)."""
+    application = application_service.get_owned_application(session, user, application_id)
+    context = practice_context(session, user, application, fresh=True)
+    if not newer_than(since, context["practice"].id if context["practice"] else None):
+        return Response(status_code=204)
+    context["application"] = application
+    return templates.TemplateResponse(request, "applications/_practice.html", context)
+
+
+@router.post("/practice/{session_id}/items/{index}/save-answer")
+@limiter.limit("60/minute")
+def practice_save_answer(
+    request: Request, session: DbSession, user: RequiredUser, session_id: str, index: str
+):
+    """ "Save as answer draft" (D-211): one likely question in Interview prep. Toast with
+    Undo; the tab reloads its parts."""
+    row = practice_service.get_owned(session, user, session_id)
+    application = application_service.get_owned_application(session, user, row.application_id)
+    if application.archived:
+        raise HTTPException(status_code=409)
+    try:
+        question, copy_id = practice_service.save_answer_draft(
+            session, user, application, row, index
+        )
+    except practice_service.TooLong:
+        return Response(status_code=204, headers=page_events(toast=practice_service.TOO_LONG))
+    except interview_prep_service.TooManyQuestions:
+        message = "This interview has the most questions allowed. Delete one first."
+        return Response(status_code=204, headers=page_events(toast=message))
+    except interview_prep_service.Archived:
+        raise HTTPException(status_code=409) from None
+    return Response(
+        status_code=204, headers=deleted_toast("Saved as an answer draft.", user, copy_id)
+    )
+
+
+@router.delete("/practice/{session_id}")
+@limiter.limit("60/minute")
+def practice_delete(request: Request, session: DbSession, user: RequiredUser, session_id: str):
+    row = practice_service.get_owned(session, user, session_id)
+    copy_id = practice_service.delete(session, user, row)
+    return Response(status_code=204, headers=deleted_toast("Practice deleted.", user, copy_id))
 
 
 # --- Document drawer (D-166) ---------------------------------------------------------------

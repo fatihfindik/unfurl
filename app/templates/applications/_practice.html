@@ -1,0 +1,84 @@
+{#- Interview prep › Practice with Claude (SPEC §6.7, M15c, D-211): mock interviews run
+    in Claude Desktop and saved here. The newest session is open, older ones folded.
+    Coming back to the tab asks for a newer session (D-213; 204 when there is none).
+    No form inside: only buttons.
+    Context: application, practice (newest or None), practice_earlier, rating_names,
+    practice_counts (function), practice_fresh. -#}
+{%- from "components/ask_claude.html" import ask_claude -%}
+{%- set rating_classes = {
+  "strong": "bg-green-bg text-green-text", "ok": "bg-blue-bg text-blue-text",
+  "needs_work": "bg-amber-bg text-amber-text",
+} %}
+{% macro session_items(row, editable) %}
+  <ol class="m-0 flex list-none flex-col gap-3 p-0">
+    {%- for item in row.items %}
+      <li class="flex flex-col gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-3">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <strong class="min-w-0 break-words text-[13px]">{{ item.question }}</strong>
+          <span class="flex-none rounded-full px-2 py-0.5 text-[11px] font-semibold {{ rating_classes.get(item.rating, 'bg-muted text-text-2') }}">{{ rating_names.get(item.rating, item.rating) }}</span>
+        </div>
+        {%- if item.answer_summary %}
+          <p class="m-0 whitespace-pre-line break-words border-l-2 border-border-strong pl-2.5 text-[13px] text-text-2">{{ item.answer_summary }}</p>
+        {%- endif %}
+        <p class="m-0 whitespace-pre-line break-words rounded-md bg-accent-bg px-2.5 py-2 text-[13px] text-accent-text"><strong>Feedback:</strong> {{ item.feedback }}</p>
+        {%- if editable and item.answer_summary %}
+          {%- if item.saved_question_id %}
+            <span class="text-xs text-text-3">Saved as an answer draft.</span>
+          {%- else %}
+            <button type="button" hx-post="/practice/{{ row.id }}/items/{{ loop.index0 }}/save-answer" hx-swap="none" hx-disabled-elt="this"
+                    class="self-start text-[13px] font-semibold text-link hover:underline">Save as answer draft</button>
+          {%- endif %}
+        {%- endif %}
+      </li>
+    {%- endfor %}
+  </ol>
+{% endmacro %}
+<section id="claude-practice" aria-labelledby="practice-title"
+         hx-get="/applications/{{ application.id }}/practice?since={{ practice.id if practice else 0 }}"
+         hx-trigger="page-visible from:body" hx-swap="outerHTML"
+         class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
+  {%- if practice_fresh %}
+    <p role="status" class="m-0 rounded-lg bg-green-bg px-3 py-2 text-[13px] font-semibold text-green-text">↻ Updated from Claude just now</p>
+  {%- endif %}
+  <div class="flex flex-col gap-0.5">
+    <h2 id="practice-title" class="m-0 text-base font-bold">Practice with Claude</h2>
+    <p class="m-0 text-[13px] text-text-3">Claude reads this job, your CV and your stories, asks you questions, and saves its feedback here.</p>
+  </div>
+  {%- if practice %}
+    {%- set tally = practice_counts(practice) %}
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <span class="rounded-full bg-muted px-2 py-0.5 font-semibold text-text-2">{{ practice.items | length }} questions · {{ practice.created_at | time_ago }}</span>
+      <button type="button" hx-delete="/practice/{{ practice.id }}" hx-swap="none" hx-disabled-elt="this"
+              class="ml-auto font-semibold text-red-text hover:underline">Delete</button>
+      {%- for rating in ("strong", "ok", "needs_work") if tally[rating] %}
+        <span class="rounded-full px-2 py-0.5 font-semibold {{ rating_classes[rating] }}">{{ tally[rating] }} {{ rating_names[rating] | lower }}</span>
+      {%- endfor %}
+    </div>
+    {%- if practice.summary %}<p class="m-0 whitespace-pre-line break-words text-sm text-text-2">{{ practice.summary }}</p>{% endif %}
+    {{ session_items(practice, not application.archived) }}
+  {%- else %}
+    <p class="m-0 text-sm text-text-2">No practice yet. Run a mock interview in Claude Desktop, typed or by voice; each question with your answer and Claude's feedback lands here.</p>
+  {%- endif %}
+  {%- if not application.archived %}
+    {{ ask_claude("ask-practice-" ~ application.id,
+         "Run a mock interview for application #" ~ application.id ~ " in Unfurl.",
+         "Claude asks the questions one by one, waits for your answer, then gives feedback and saves the session here.") }}
+  {%- endif %}
+  {%- if practice_earlier %}
+    <details>
+      <summary class="cursor-pointer list-none text-[13px] font-semibold text-link">Earlier sessions ({{ practice_earlier | length }})</summary>
+      <div class="mt-2 flex flex-col gap-4">
+        {%- for old in practice_earlier %}
+          <div class="flex flex-col gap-2 border-t border-border pt-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-text-3">
+              <span>{{ old.items | length }} questions · {{ old.created_at | time_ago }}</span>
+              <button type="button" hx-delete="/practice/{{ old.id }}" hx-swap="none" hx-disabled-elt="this"
+                      class="font-semibold text-red-text hover:underline">Delete</button>
+            </div>
+            {{ session_items(old, not application.archived) }}
+          </div>
+        {%- endfor %}
+      </div>
+    </details>
+  {%- endif %}
+</section>
