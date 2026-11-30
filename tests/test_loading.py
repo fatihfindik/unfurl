@@ -116,6 +116,18 @@ def test_the_spinner_waits_and_respects_reduced_motion():
     assert "prefers-reduced-motion" in css
 
 
+def test_the_spinner_never_changes_the_button_size():
+    """The spinner is drawn over the label, not next to it: in the flow it made every
+    button grow on click, even before it showed (manual test, 2026-11-30)."""
+    css = CSS.read_text()
+    start = css.index("button.htmx-request::after {")
+    rule = css[start : css.index("}", start)]
+
+    assert "position: absolute;" in rule
+    assert "display: inline-block" not in rule
+    assert "margin-left" not in rule
+
+
 def test_modals_have_a_loading_skeleton(auth_client):
     html = auth_client.get("/learning").text
 
