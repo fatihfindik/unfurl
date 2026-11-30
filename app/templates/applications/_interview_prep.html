@@ -21,6 +21,9 @@
     <p class="m-0 rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm text-text-2">This job is archived. Restore it to edit your prep.</p>
   {%- endif %}
 
+  {#- Mock interviews with Claude Desktop (M15c, D-211). -#}
+  {% include "applications/_practice.html" %}
+
   {%- if not prep_started %}
     <section aria-labelledby="prep-start-title" class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
       <h2 id="prep-start-title" class="m-0 text-base font-bold">Prepare for your interview</h2>
