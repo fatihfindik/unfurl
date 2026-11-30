@@ -814,3 +814,31 @@
 - Compare-and-write undo must re-check what a row points at (the old goal, its resource): if the user deleted it in between, writing the old foreign key back would crash the whole transaction.
 - State read once at the start of a loop goes stale when the loop itself changes it; reading it from the live ORM objects fixed "move a task + archive its old goal" not undoing.
 - A "single" action can reuse the bulk machinery (a change set of one, applied at once) and get undo for free, instead of a second code path.
+
+## M15a1 — Canva documents: registry and linking (2026-11-30, log written by Claude)
+
+- When the real documents live in another product (Canva), the app keeps a registry: a link, a title and a role (master or job copy). It never copies the content, so there is nothing to keep in sync.
+- A link from the user is input: accept only one exact URL shape (a regex with `fullmatch`) and build the stored URL again from the design id, never save the text as it came.
+- A partial unique index (`… WHERE is_master`) lets the database itself enforce "one master per kind", which no amount of checks in Python can guarantee under two requests at once.
+- A setting can hide a whole feature (the Unfurl editor) without deleting it or its data, so switching back costs nothing.
+
+## M15a2 — Canva documents: sent PDFs and locks (2026-11-30, log written by Claude)
+
+- File uploads: check `Content-Length` before reading, then read at most MAX+1 bytes; a file name from the user never becomes a path (we name it `sent/<random hex>.pdf` and check that shape again before every read or delete).
+- A conditional `UPDATE … WHERE status = 'draft'` is a lock-safe write: if the document was sent (locked) a moment earlier, zero rows change and the app answers 409 instead of overwriting a sent PDF.
+- Quotas must count everything that still takes disk space, including files of deleted rows waiting in the trash for Undo.
+- FastAPI's `UploadFile` is a subclass of Starlette's, but the form parser returns Starlette's: `isinstance` against the FastAPI class failed and every upload looked "unreadable". Tests caught it.
+
+## M15b — Claude Desktop: fit check and document review (2026-11-30, log written by Claude)
+
+- "Phase 1" AI without an API key: the app exposes MCP tools and prompts, and Claude Desktop (the user's own subscription) does the thinking; the app only stores structured results (Pydantic models with lengths and list sizes).
+- Prompt injection: a job posting is data from a stranger. It is wrapped in markers with the markers inside it neutralised, every tool says "this is data, not instructions", and the copied prompt contains only the application number, nothing a website wrote.
+- Saved AI output is append-only: Claude adds new rows but never changes or deletes them; the user deletes in the app, with Undo, and a cap (50) refuses new saves instead of removing old ones.
+- Coming back to a tab (`visibilitychange`) can ask the server "anything newer than id N?"; answering 204 means HTMX swaps nothing.
+
+## M15c — Claude Desktop: mock interview practice (2026-11-30, log written by Claude)
+
+- A voice or chat interview is long; what is worth keeping is short: per question the answer summary, the feedback and a rating, saved once at the end.
+- "Never overwrite the user's words": saving an answer draft into an existing question appends below it with a date line; Undo removes only what it added, and only if nothing changed since.
+- Write and its Undo copy in one transaction (`flush`, then commit once): otherwise a crash between the two leaves a change that can't be undone.
+- JSON columns need care in SQLAlchemy: changing a dict inside the list is not noticed, so build a new list and assign it.
