@@ -69,7 +69,11 @@
   </details>
 
   {#- ② Final check: waits until a CV is linked (D-165). -#}
+  {#- A new Claude result or a ticked comment (claude-results-changed) changes the
+      checks: the section asks for the page again and keeps only itself. -#}
   <section id="final-check" aria-labelledby="final-check-title"
+           hx-get="/applications/{{ application.id }}" hx-trigger="claude-results-changed from:body"
+           hx-select="#final-check" hx-swap="outerHTML" hx-disinherit="*"
            class="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5{% if not prepared %} opacity-60{% endif %}">
     <div class="flex items-center gap-3">
       <span aria-hidden="true" class="flex size-7 flex-none items-center justify-center rounded-full bg-muted text-sm font-bold text-text-2">3</span>

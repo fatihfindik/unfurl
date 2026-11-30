@@ -106,13 +106,18 @@ def run_canva(
     return checks
 
 
+def _in_sentence(label: str) -> str:
+    """ "CV" stays "CV" inside a sentence, "Cover letter" becomes "cover letter"."""
+    return label if label.isupper() else label.lower()
+
+
 def _canva_pdf(check_id: str, label: str, document, fix_url: str) -> Check:
     if document.pdf_path:
         return Check(check_id, OK, f"{label} PDF added", document.pdf_name or "")
     return Check(
         check_id,
         WARN,
-        f"Add the {label.lower()} PDF you send",
+        f"Add the {_in_sentence(label)} PDF you send",
         "Download it from Canva and add it here: it is the record of what you sent.",
         fix_url,
         "Add the PDF",

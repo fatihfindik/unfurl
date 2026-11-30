@@ -595,6 +595,11 @@ def reviews_context(session: Session, user: User, application, context: dict) ->
     }
 
 
+# Sent with a new Claude result or a ticked review comment: the final check and the
+# timeline ask for themselves again (applications/_apply.html, _timeline.html).
+CLAUDE_RESULTS_CHANGED = {"HX-Trigger": "claude-results-changed"}
+
+
 def newer_than(since: str, newest_id: int | None) -> bool:
     """True when there is a result newer than the one the page shows (D-213)."""
     try:
@@ -615,7 +620,10 @@ def application_fit(
     if not newer_than(since, context["fit"].id if context["fit"] else None):
         return Response(status_code=204)
     context["application"] = application
-    return templates.TemplateResponse(request, "applications/_fit.html", context)
+    # The new check also adds a timeline line: the timeline asks for itself again.
+    return templates.TemplateResponse(
+        request, "applications/_fit.html", context, headers=CLAUDE_RESULTS_CHANGED
+    )
 
 
 @router.get("/applications/{application_id}/reviews/{kind}", response_class=HTMLResponse)
@@ -638,7 +646,10 @@ def application_review(
     if not newer_than(since, context["review"].id if context["review"] else None):
         return Response(status_code=204)
     context |= {"application": application, "kind": kind}
-    return templates.TemplateResponse(request, "applications/_review.html", context)
+    # New open comments change the final check's count.
+    return templates.TemplateResponse(
+        request, "applications/_review.html", context, headers=CLAUDE_RESULTS_CHANGED
+    )
 
 
 @router.post("/reviews/{review_id}/comments/{comment_id}", response_class=HTMLResponse)
@@ -670,7 +681,10 @@ def review_comment(
         "application": application,
         "kind": document.kind,
     }
-    return templates.TemplateResponse(request, "applications/_review.html", context)
+    # A ticked comment changes the final check's "still open" count.
+    return templates.TemplateResponse(
+        request, "applications/_review.html", context, headers=CLAUDE_RESULTS_CHANGED
+    )
 
 
 def deleted_toast(message: str, user: User, copy_id: int) -> dict:
