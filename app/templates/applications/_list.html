@@ -4,6 +4,7 @@
     Context: rows, total, first_row, last_row, page_size, previous_url, next_url,
     company_sort_url, query, status_titles, source_names. -#}
 {% from "applications/_status.html" import status_badge %}
+{% from "components/icons.html" import icon %}
 {%- set sort_mark = {"company": " ↑", "-company": " ↓"}.get(query.sort, "") %}
 {%- set sort_state = {"company": "ascending", "-company": "descending"}.get(query.sort, "none") %}
 <div class="relative overflow-x-auto rounded-xl border border-border bg-surface">
@@ -40,8 +41,8 @@
               <button hx-disabled-elt="this" type="button" hx-post="/applications/{{ job.id }}/restore" hx-swap="none"
                       class="text-[13px] font-semibold text-link hover:underline">Restore<span class="sr-only"> {{ job.company }}</span></button>
             {%- else %}
-              <button hx-disabled-elt="this" type="button" hx-post="/applications/{{ job.id }}/archive" hx-swap="none"
-                      class="text-[13px] font-semibold text-text-3 hover:text-text hover:underline">Archive<span class="sr-only"> {{ job.company }}</span></button>
+              <button hx-disabled-elt="this" type="button" data-tooltip="Archive" hx-post="/applications/{{ job.id }}/archive" hx-swap="none"
+                      class="inline-flex size-8 items-center justify-center rounded-md text-text-3 hover:bg-muted hover:text-text">{{ icon("archive") }}<span class="sr-only">Archive {{ job.company }}</span></button>
             {%- endif %}
           </td>
         </tr>

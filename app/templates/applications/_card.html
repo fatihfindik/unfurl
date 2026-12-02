@@ -2,7 +2,8 @@
     "LinkedIn · 3 days ago" and "Archive" (D-215). The card has no status menu; the fit
     score badge comes with M7 (D-060). An archived card (only
     with "Show archived") is faded, can't be dragged and has "Restore". Context: card. -#}
-{%- set place = [card.location, remote_names.get(card.remote_type)] | select | join(" · ") %}
+{%- from "components/icons.html" import icon %}
+{%- set place =[card.location, remote_names.get(card.remote_type)] | select | join(" · ") %}
 <article data-card="{{ card.id }}"{% if card.archived %} data-archived{% endif %}
          class="flex flex-col gap-2 rounded-[10px] border border-border bg-surface p-3 {{ 'opacity-60' if card.archived else 'cursor-grab' }}">
   <div class="flex flex-col gap-0.5">
@@ -24,8 +25,8 @@
       </span>
     {%- else %}
       {#- Archive right from the board (D-215), same request and toast + Undo as the list. -#}
-      <button hx-disabled-elt="this" type="button" hx-post="/applications/{{ card.id }}/archive" hx-swap="none"
-              class="shrink-0 text-xs font-semibold text-text-3 hover:text-text hover:underline">Archive<span class="sr-only"> {{ card.company }}</span></button>
+      <button hx-disabled-elt="this" type="button" data-tooltip="Archive" hx-post="/applications/{{ card.id }}/archive" hx-swap="none"
+              class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-muted hover:text-text">{{ icon("archive") }}<span class="sr-only">Archive {{ card.company }}</span></button>
     {%- endif %}
   </div>
 </article>
