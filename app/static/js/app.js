@@ -307,8 +307,10 @@ function initBoard(root) {
     Sortable.create(list, {
       group: "board",
       draggable: "[data-card]",
-      filter: "[data-archived]", // archived cards stay where they are
-      preventOnFilter: false, // ...but their Restore button still gets the click
+      // Archived cards stay where they are, and pressing a button (Archive, Restore)
+      // doesn't start a drag.
+      filter: "[data-archived], button",
+      preventOnFilter: false, // ...but the buttons still get the click
       animation: 150,
       ghostClass: "opacity-40",
       // On a touch screen a drag starts after a short hold, so swiping still scrolls.

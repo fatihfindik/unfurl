@@ -736,11 +736,11 @@ ATS kuralları (tüm şablonlarda): gerçek metin (görsel değil), tablo ile d�
 
 ### 6.7 Board, liste ve başvuru detayı
 - **Kanban görünümü (varsayılan):** sütunlar Saved | Applied | Interview | Offer | Rejected. Rejected sütunu varsayılan olarak daraltılmıştır ("Show"). Her sütun kendi içinde kaydırılır; çok kart varsa ilk 20 + "Show more".
-- Kart: şirket, pozisyon, konum, kaynak, son güncelleme (uyum skoru rozeti V2, D-150: ≥75 yeşil, 50–74 sarı, <50 gri). Kartta durum menüsü yoktur.
+- Kart: şirket, pozisyon, konum, kaynak, son güncelleme (uyum skoru rozeti V2, D-150: ≥75 yeşil, 50–74 sarı, <50 gri). Kartta durum menüsü yoktur; alt satırda her zaman görünen bir **arşiv ikonu** vardır (tooltip "Archive"; listedeki gibi toast + Undo, D-215).
 - Durum **sürükle-bırak** ile değişir (SortableJS → HTMX `PATCH /applications/{id}/move`), toast + Undo. Saved → Applied geçişinde bağlı belgeler kilitlenir.
 - **Interview'a taşıma** (board, detay veya asistan) bir modal açar: tarih, saat, tür (video/telefon/yerinde), kiminle (opsiyonel). "Skip, I will add it later" mümkündür.
 - **Liste görünümü:** Company sütununa göre sıralama (Fit V2, D-150), sayfa başına 25 satır.
-- **Arama** (şirket, pozisyon, şehir) ve **filtreler:** kaynak, çalışma şekli (Remote/Hybrid/Onsite); minimum skor V2 (D-150). "Clear filters". "Show archived (n)" anahtarı arşivlenenleri soluk ve "Restore" linkiyle gösterir.
+- **Arama** (şirket, pozisyon, şehir) ve **filtreler:** kaynak, çalışma şekli (Remote/Hybrid/Onsite); minimum skor V2 (D-150). "Clear filters". "Show archived (n)" anahtarı arşivlenenleri soluk (kartta kesikli kenarlıklı) ve geri getirme ikonuyla (tooltip "Restore") gösterir; "ARCHIVED" rozeti yoktur (D-215).
 - **"Add job"** modalı: eklentiyi öneren bilgi kutusu, link veya ilan metni, alanlar, Status ("Auto-fill with AI · 1 credit" V2, D-150). Kayıt sonrası toast + Undo.
 
 **Başvuru detay sayfası (/applications/{id}):**
