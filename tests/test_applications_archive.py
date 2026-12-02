@@ -204,7 +204,8 @@ def test_show_archived_shows_them_faded_with_restore(auth_client, session, user,
     card = re.search(
         rf'<article data-card="{jobs["A"].id}" data-archived.*?</article>', board, re.S
     )
-    assert card and "opacity-60" in card.group(0) and "ARCHIVED" in card.group(0)
+    assert card and "opacity-60" in card.group(0) and "border-dashed" in card.group(0)
+    assert ">Archived</span>" in card.group(0)  # said to screen readers (D-215)
     assert f'hx-post="/applications/{jobs["A"].id}/restore"' in card.group(0)
     saved = re.search(r'data-column="saved".*?</section>', board, re.S).group(0)
     assert saved.rindex(f'data-card="{jobs["A"].id}"') > saved.index(f'data-card="{jobs["B"].id}"')

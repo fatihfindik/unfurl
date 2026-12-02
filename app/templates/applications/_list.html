@@ -37,9 +37,9 @@
           <td class="whitespace-nowrap px-4 py-3 text-right">
             {#- Archive here until the detail page has its status picker (M4b, D-066). -#}
             {%- if job.archived %}
-              <span class="mr-2 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-bold text-text-3">ARCHIVED</span>
-              <button hx-disabled-elt="this" type="button" hx-post="/applications/{{ job.id }}/restore" hx-swap="none"
-                      class="text-[13px] font-semibold text-link hover:underline">Restore<span class="sr-only"> {{ job.company }}</span></button>
+              <span class="sr-only">Archived</span>
+              <button hx-disabled-elt="this" type="button" data-tooltip="Restore" hx-post="/applications/{{ job.id }}/restore" hx-swap="none"
+                      class="inline-flex size-8 items-center justify-center rounded-md text-link hover:bg-muted">{{ icon("restore") }}<span class="sr-only">Restore {{ job.company }}</span></button>
             {%- else %}
               <button hx-disabled-elt="this" type="button" data-tooltip="Archive" hx-post="/applications/{{ job.id }}/archive" hx-swap="none"
                       class="inline-flex size-8 items-center justify-center rounded-md text-text-3 hover:bg-muted hover:text-text">{{ icon("archive") }}<span class="sr-only">Archive {{ job.company }}</span></button>
