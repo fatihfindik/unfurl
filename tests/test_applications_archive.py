@@ -218,7 +218,23 @@ def test_the_list_has_an_archive_button_for_jobs_on_the_board(auth_client, sessi
 
     for job in jobs.values():
         assert f'hx-post="/applications/{job.id}/archive"' in listed
-    assert "/archive" not in auth_client.get("/").text  # not on the cards (SPEC §6.7)
+
+
+def test_every_card_on_the_board_has_an_archive_button(auth_client, session, user, jobs):
+    board = auth_client.get("/").text
+
+    for job in jobs.values():
+        card = re.search(rf'<article data-card="{job.id}".*?</article>', board, re.S).group(0)
+        assert f'hx-post="/applications/{job.id}/archive"' in card  # D-215
+
+
+def test_an_archived_card_has_restore_but_no_archive(auth_client, session, user, jobs):
+    apps.archive(session, user, jobs["A"])
+
+    board = auth_client.get("/?archived=1").text
+
+    card = re.search(rf'<article data-card="{jobs["A"].id}".*?</article>', board, re.S).group(0)
+    assert "/restore" in card and "/archive" not in card
 
 
 def test_without_archived_jobs_there_is_no_checkbox(auth_client, jobs):

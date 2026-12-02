@@ -1,6 +1,6 @@
 {#- One job on the board (SPEC §6.7): company, role, "Vienna · Hybrid" and
-    "LinkedIn · 3 days ago". The card has no status menu; the fit score badge comes
-    with M7 (D-060). An archived card (only
+    "LinkedIn · 3 days ago" and "Archive" (D-215). The card has no status menu; the fit
+    score badge comes with M7 (D-060). An archived card (only
     with "Show archived") is faded, can't be dragged and has "Restore". Context: card. -#}
 {%- set place = [card.location, remote_names.get(card.remote_type)] | select | join(" · ") %}
 <article data-card="{{ card.id }}"{% if card.archived %} data-archived{% endif %}
@@ -22,6 +22,10 @@
         <button hx-disabled-elt="this" type="button" hx-post="/applications/{{ card.id }}/restore" hx-swap="none"
                 class="text-xs font-semibold text-link hover:underline">Restore<span class="sr-only"> {{ card.company }}</span></button>
       </span>
+    {%- else %}
+      {#- Archive right from the board (D-215), same request and toast + Undo as the list. -#}
+      <button hx-disabled-elt="this" type="button" hx-post="/applications/{{ card.id }}/archive" hx-swap="none"
+              class="shrink-0 text-xs font-semibold text-text-3 hover:text-text hover:underline">Archive<span class="sr-only"> {{ card.company }}</span></button>
     {%- endif %}
   </div>
 </article>
