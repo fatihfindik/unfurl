@@ -10,7 +10,10 @@ def main_nav_links(html: str) -> list[tuple[str, str, bool]]:
     """Return the sidebar menu links as (url, label, is_current) in page order."""
     section = html.split('id="main-nav-links"', 1)[1].split("</nav>", 1)[0]
     links = re.findall(
-        r'<a href="([^"]+)"( aria-current="page")?.*?</svg>\s*([^<]+?)\s*</a>', section, re.S
+        r'<a href="([^"]+)"( aria-current="page")?.*?</svg>\s*'
+        r"<span data-nav-label>([^<]+?)</span>\s*</a>",
+        section,
+        re.S,
     )
     return [(url, label, bool(current)) for url, current, label in links]
 

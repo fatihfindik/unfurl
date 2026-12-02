@@ -17,7 +17,7 @@
 {%- set current_path = request.url.path -%}
 
 <!doctype html>
-<html lang="en" class="theme-{{ theme }}">
+<html lang="en" class="theme-{{ theme }}{% if sidebar_collapsed %} sidebar-collapsed{% endif %}">
 <head>
   {% include "layouts/_head.html" %}
   {#- Extra stylesheets for one page only (e.g. the CV editor's paper styles). -#}
@@ -30,12 +30,14 @@
     have nothing to disable (the console stays clean). -#}
 <body class="min-h-screen md:flex" hx-headers='{{ {"X-CSRF-Token": csrf_token} | tojson }}'>
 
-  <nav aria-label="Main" x-data="mobileNav"
+  {#- From md up the sidebar can be collapsed to icons (D-216): the "sidebar-collapsed"
+      class on <html> does it (input.css), the button in the top bar toggles it. -#}
+  <nav id="main-nav" aria-label="Main" x-data="mobileNav"
        class="flex flex-col gap-1 bg-surface border-b border-border px-3.5 py-3 md:w-[220px] md:shrink-0 md:border-b-0 md:border-r md:py-5">
     <div class="flex items-center justify-between gap-2.5 px-2.5 md:pb-5">
       <a href="/" class="flex items-center gap-2.5 no-underline">
         {{ logo_mark() }}
-        <span class="font-display text-[19px] font-bold tracking-[-0.02em] text-text">Unfurl</span>
+        <span data-nav-label class="font-display text-[19px] font-bold tracking-[-0.02em] text-text">Unfurl</span>
       </a>
       {#- Mobile only: shows/hides the menu links (accordion). -#}
       <button type="button" class="flex h-10 w-10 items-center justify-center rounded-[10px] border border-border text-text-2 md:hidden"
@@ -50,9 +52,10 @@
          class="hidden flex-col gap-1 pt-2 data-[open=true]:flex md:flex md:pt-0">
       {%- for label, url, icon_name in nav_items %}
         {%- set active = current_path == url if url == "/" else current_path.startswith(url) %}
-        <a href="{{ url }}"{% if active %} aria-current="page"{% endif %}
-           class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm no-underline {{ 'bg-accent-bg font-semibold text-accent-text' if active else 'font-medium text-text-2 hover:bg-muted' }}">
-          {{ icon(icon_name) }}{{ label }}
+        {#- data-nav-tip: the name shown next to the icon when the sidebar is collapsed. -#}
+        <a href="{{ url }}"{% if active %} aria-current="page"{% endif %} data-nav-tip="{{ label }}"
+           class="flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm no-underline {{ 'bg-accent-bg font-semibold text-accent-text' if active else 'font-medium text-text-2 hover:bg-muted' }}">
+          {{ icon(icon_name) }}<span data-nav-label>{{ label }}</span>
         </a>
       {%- endfor %}
     </div>
@@ -60,6 +63,13 @@
 
   <div class="flex min-w-0 flex-1 flex-col">
     <div class="relative flex items-center justify-end gap-2.5 border-b border-border bg-surface px-4 py-2.5 md:px-8">
+      {#- Collapse / expand the sidebar (D-216), desktop only: phones use the Menu button. -#}
+      <button type="button" x-data="sidebarToggle" x-on:click="toggle"
+              aria-controls="main-nav" aria-expanded="{{ 'false' if sidebar_collapsed else 'true' }}" x-bind:aria-expanded="ariaExpanded"
+              data-tooltip="{{ 'Expand sidebar' if sidebar_collapsed else 'Collapse sidebar' }}" x-bind:data-tooltip="label" data-tooltip-below
+              class="mr-auto hidden h-10 w-10 items-center justify-center rounded-[10px] text-text-2 hover:bg-muted hover:text-text md:flex">
+        {{ icon("sidebar") }}<span class="sr-only" x-text="label">{{ 'Expand sidebar' if sidebar_collapsed else 'Collapse sidebar' }}</span>
+      </button>
 
       {{ theme_picker(theme, save_url="/settings/theme" if current_user) }}
 

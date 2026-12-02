@@ -122,6 +122,24 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // Collapse / expand the sidebar from md up (D-216). Open by default; the choice is
+  // kept in the "sidebar" cookie so the server draws the next page the same way.
+  Alpine.data("sidebarToggle", () => ({
+    collapsed: document.documentElement.classList.contains("sidebar-collapsed"),
+    get label() {
+      return this.collapsed ? "Expand sidebar" : "Collapse sidebar";
+    },
+    get ariaExpanded() {
+      return this.collapsed ? "false" : "true";
+    },
+    toggle() {
+      this.collapsed = !this.collapsed;
+      document.documentElement.classList.toggle("sidebar-collapsed", this.collapsed);
+      const value = this.collapsed ? "collapsed" : "open";
+      document.cookie = `sidebar=${value}; Path=/; Max-Age=${ONE_YEAR_IN_SECONDS}; SameSite=Lax`;
+    },
+  }));
+
   // Toast + Undo (SPEC §6.0/2). A store is shared state any script can use:
   //   Alpine.store("toast").show("Archived", "/applications/12/undo")
   // The server shows one too, with the "toast" event in the HX-Trigger header (below).

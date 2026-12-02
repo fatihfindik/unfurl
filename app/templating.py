@@ -43,6 +43,16 @@ def theme_context(request: Request) -> dict:
     return {"theme": theme}
 
 
+def sidebar_context(request: Request) -> dict:
+    """Add `sidebar_collapsed`: True when the `sidebar` cookie says "collapsed" (D-216).
+
+    The sidebar is open by default. Like the theme, the server puts the class on <html>,
+    so the page never jumps from open to closed while it loads. Any other value means
+    open, so the cookie can't inject anything.
+    """
+    return {"sidebar_collapsed": request.cookies.get("sidebar") == "collapsed"}
+
+
 def request_context(request: Request) -> dict:
     """Add the session's CSRF token (for forms and htmx) and the logged-in user, if any.
 
@@ -84,7 +94,7 @@ def take_flash(request: Request) -> dict | None:
 # Autoescape is on for .html files, so user and AI text is always HTML-escaped (SPEC §10.1).
 # Context processors run for every template response and add shared variables.
 templates = Jinja2Templates(
-    directory=TEMPLATES_DIR, context_processors=[theme_context, request_context]
+    directory=TEMPLATES_DIR, context_processors=[theme_context, sidebar_context, request_context]
 )
 
 
