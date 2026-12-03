@@ -39,6 +39,7 @@ EVENT_TYPES = (
     "note_added",
     "interview_scheduled",
     "next_step_changed",
+    "stage_changed",  # moved between two Interview stages (D-218)
 )
 # The next step's kinds (SPEC §6.13). Only a next step the user set by hand is stored;
 # the automatic one is worked out from the status (D-073, next_step_service).
@@ -102,6 +103,11 @@ class Application(SQLModel, table=True):
     # The CV used for this application now (D-080). A CV can be the current one of one
     # application only (unique). use_alter: application and cvdocument point at each
     # other, so this constraint is added after both tables exist.
+    # The Interview stage (column) the card is in (D-218). Only set while the status
+    # is "interview"; every other status has None.
+    interview_stage_id: int | None = Field(
+        default=None, foreign_key="interviewstage.id", ondelete="SET NULL", index=True
+    )
     cv_id: int | None = Field(
         default=None,
         sa_column=Column(

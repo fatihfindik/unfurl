@@ -32,6 +32,7 @@ from app.models import (
     ExternalDocument,
     FitAnalysis,
     InterviewQuestion,
+    InterviewStage,
     InterviewStory,
     LanguageSkill,
     LearningGoal,
@@ -88,6 +89,7 @@ SECTIONS = (
     Section("cvs", CVDocument, "user"),
     Section("cover_letters", CoverLetter, "user"),
     Section("canva_documents", ExternalDocument, "user"),
+    Section("interview_stages", InterviewStage, "user"),  # deleted ones too (D-218)
     Section("applications", Application, "user"),
     Section("application_events", ApplicationEvent, "application"),
     Section("application_documents", ApplicationDocument, "user"),
