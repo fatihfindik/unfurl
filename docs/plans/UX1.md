@@ -111,7 +111,7 @@ Timeline şablonuna yeni `stage_changed` olayının etiketi eklenir ("Moved to {
 1. Plan kartının başlığında List / Calendar ikon düğmesi var (tooltip'li). List bugünkü sekmeler, Calendar Week / Month görünümü. Seçim hatırlanır (cookie), Week/Month seçimi de.
 2. Kontroller: hedef seçici (mevcut `goal` parametresi), ‹ › (ay ya da hafta), Today, "Job steps" çipi, Week / Month.
 3. **Month:** pazartesiyle başlayan ızgara. Günde en fazla 3 öğe + "+n more"; telefonda renkli noktalar. Bugün dolu daire, seçili gün çerçeveli.
-4. **Week:** 7 gün sütunu; bugün çerçeveli ve "Today" yazılı.
+4. **Week:** 7 gün sütunu; bugünün başlığı mor ve "Today" yazılı. Çerçeve sadece seçili günde (manuel test: iki çerçeve karışıyordu).
 5. Bir güne ya da öğeye tıklayınca o gün seçilir. Altta o günün görevleri **mevcut görev satırıyla** listelenir (tamamlandı kutusu, Edit, Reschedule, Delete; toast + Undo bugünkü gibi).
 6. Görevler hedefin renginde (Goals kartındaki renk). Biten görevler üstü çizili ve soluk. Gecikmiş açık görevin tarihi kırmızı.
 7. **Job steps** (varsayılan açık, cookie): arşivli olmayan her başvurunun `next_step_service.next_step()` sonucu, tarihi varsa o günde gösterilir. Interview'lar saatiyle (00:00 "tüm gün" ise saatsiz), Next step'ler kendi adıyla ("Follow up · Booking.com"). Kesikli ve gri görünür, ikon: Interview çanta, diğerleri bayrak. Tıklayınca başvuruya gider, sürüklenmez.

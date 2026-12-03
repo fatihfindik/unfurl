@@ -22,13 +22,14 @@
       <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full {{ goal_dot_classes[item.color] }}"></span><span class="{{ 'min-w-0 break-words hyphens-auto' if wrap else 'truncate' }}">{{ item.title }}</span>
     </span>
   {%- else %}
-    {#- Only the icon (briefcase: interview, flag: other steps) and the company: a time
+    {#- Only the icon (briefcase: interview, flag: other steps; 12px and never shrunk, so
+        every chip's icon is the same size) and the company: a time
         and a step name don't fit a narrow day. They are in the tooltip, and in full in
         the day's list below (Fatih, manual test). -#}
     {%- set full = ((item.time ~ " · ") if item.time else "") ~ item.company ~ " · " ~ item.label %}
     <a href="{{ item.url }}" title="{{ full }}"
        class="flex min-w-0 items-center gap-1 rounded border border-dashed border-border-dash px-1.5 py-0.5 text-[11px] leading-tight text-text-2 no-underline hover:bg-muted">
-      {{ icon(item.icon) }}<span class="{{ 'min-w-0 break-words hyphens-auto' if wrap else 'truncate' }}">{{ item.company }}</span><span class="sr-only"> · {{ item.label }}{{ ", " ~ item.time if item.time }}</span>
+      <span aria-hidden="true" class="flex shrink-0 [&>svg]:size-3">{{ icon(item.icon) }}</span><span class="{{ 'min-w-0 break-words hyphens-auto' if wrap else 'truncate' }}">{{ item.company }}</span><span class="sr-only"> · {{ item.label }}{{ ", " ~ item.time if item.time }}</span>
     </a>
   {%- endif %}
 {%- endmacro %}
@@ -71,7 +72,7 @@
     <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-7">
       {%- for cell in c.weeks[0] %}
         <section data-day="{{ cell.iso }}" aria-label="{{ cell.label }}"
-                 class="flex cursor-pointer min-w-0 flex-col gap-1 rounded-[10px] border p-1.5 sm:min-h-[220px] {{ 'border-[#4F46E5] ring-1 ring-[#4F46E5]' if cell.selected else ('border-[#4F46E5]' if cell.today else 'border-transparent') }} bg-surface-2">
+                 class="flex cursor-pointer min-w-0 flex-col gap-1 rounded-[10px] border p-1.5 sm:min-h-[220px] {{ 'border-[#4F46E5] ring-1 ring-[#4F46E5]' if cell.selected else 'border-transparent' }} bg-surface-2">
           <a href="{{ cell.url }}" hx-get="{{ cell.url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true" data-day-link
              {%- if cell.selected %} aria-current="date"{% endif %}
              class="flex flex-col border-b border-border px-0.5 pb-1.5 no-underline hover:underline">
