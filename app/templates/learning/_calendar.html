@@ -1,6 +1,8 @@
 {#- The plan as a calendar (UX1-C, D-219): Month or Week, inside the Plan card.
-    Every day is a link (htmx loads the region with that day chosen), so it works
-    with the keyboard and without drag and drop. The chosen day's tasks are listed
+    Every day has a link (data-day-link; htmx loads the region with that day chosen),
+    so it works with the keyboard and without drag and drop. A click anywhere else in
+    the day, also on a task chip, follows that link (app.js). A job step chip is a
+    link to its job. The chosen day's tasks are listed
     below as full rows (tick, edit, reschedule, delete). The jobs' next steps
     ("Job steps") are shown for context: grey and dashed, and not draggable.
 
@@ -24,10 +26,10 @@
         and a step name don't fit a narrow day. They are in the tooltip, and in full in
         the day's list below (Fatih, manual test). -#}
     {%- set full = ((item.time ~ " · ") if item.time else "") ~ item.company ~ " · " ~ item.label %}
-    <span title="{{ full }}"
-          class="flex min-w-0 items-center gap-1 rounded border border-dashed border-border-dash px-1.5 py-0.5 text-[11px] leading-tight text-text-2">
+    <a href="{{ item.url }}" title="{{ full }}"
+       class="flex min-w-0 items-center gap-1 rounded border border-dashed border-border-dash px-1.5 py-0.5 text-[11px] leading-tight text-text-2 no-underline hover:bg-muted">
       {{ icon(item.icon) }}<span class="{{ 'min-w-0 break-words hyphens-auto' if wrap else 'truncate' }}">{{ item.company }}</span><span class="sr-only"> · {{ item.label }}{{ ", " ~ item.time if item.time }}</span>
-    </span>
+    </a>
   {%- endif %}
 {%- endmacro %}
 
@@ -41,8 +43,8 @@
         {%- for cell in week %}
           {%- set shown = cell.chips[:c.day_chips] %}
           <div role="gridcell" data-day="{{ cell.iso }}"
-               class="flex min-h-[54px] min-w-0 flex-col gap-1 rounded-lg border p-1 sm:min-h-[92px] {{ 'border-[#4F46E5] ring-1 ring-[#4F46E5]' if cell.selected else 'border-transparent' }} {{ 'bg-surface-2' if cell.in_range else 'bg-surface-2 opacity-45' }}">
-            <a href="{{ cell.url }}" hx-get="{{ cell.url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true"
+               class="flex cursor-pointer min-h-[54px] min-w-0 flex-col gap-1 rounded-lg border p-1 sm:min-h-[92px] {{ 'border-[#4F46E5] ring-1 ring-[#4F46E5]' if cell.selected else 'border-transparent' }} {{ 'bg-surface-2' if cell.in_range else 'bg-surface-2 opacity-45' }}">
+            <a href="{{ cell.url }}" hx-get="{{ cell.url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true" data-day-link
                aria-label="{{ cell.label }}, {{ cell.chips | length }} {{ 'item' if cell.chips | length == 1 else 'items' }}"
                {%- if cell.selected %} aria-current="date"{% endif %}
                class="inline-flex size-6 items-center justify-center self-start rounded-full text-xs font-bold no-underline {{ 'bg-[#4F46E5] text-white' if cell.today else 'text-text hover:bg-muted' }}">{{ cell.number }}</a>
@@ -69,8 +71,8 @@
     <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-7">
       {%- for cell in c.weeks[0] %}
         <section data-day="{{ cell.iso }}" aria-label="{{ cell.label }}"
-                 class="flex min-w-0 flex-col gap-1 rounded-[10px] border p-1.5 sm:min-h-[220px] {{ 'border-[#4F46E5] ring-1 ring-[#4F46E5]' if cell.selected else ('border-[#4F46E5]' if cell.today else 'border-transparent') }} bg-surface-2">
-          <a href="{{ cell.url }}" hx-get="{{ cell.url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true"
+                 class="flex cursor-pointer min-w-0 flex-col gap-1 rounded-[10px] border p-1.5 sm:min-h-[220px] {{ 'border-[#4F46E5] ring-1 ring-[#4F46E5]' if cell.selected else ('border-[#4F46E5]' if cell.today else 'border-transparent') }} bg-surface-2">
+          <a href="{{ cell.url }}" hx-get="{{ cell.url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true" data-day-link
              {%- if cell.selected %} aria-current="date"{% endif %}
              class="flex flex-col border-b border-border px-0.5 pb-1.5 no-underline hover:underline">
             <span class="text-[13px] font-bold {{ 'text-link' if cell.today else 'text-text' }}">{{ cell.weekday }}{{ " · Today" if cell.today }}</span>

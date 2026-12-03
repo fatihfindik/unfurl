@@ -419,6 +419,18 @@ function initStages(root) {
 // only open tasks (data-draggable) move, and the order inside a day doesn't matter.
 // A drop sends the same request as the task menu's Reschedule; its answer (a toast
 // with Undo, "learning-changed") reloads the region with the server's dates.
+let calendarDragging = false;
+
+// A click anywhere in a calendar day (an empty spot, a task chip) chooses that day:
+// it follows the day's own link (data-day-link). Links and buttons inside the day,
+// like a job step chip or "+n more", keep their own click.
+document.addEventListener("click", (event) => {
+  if (calendarDragging) return;
+  const day = event.target.closest("[data-calendar] [data-day]");
+  if (!day || event.target.closest("a, button, input")) return;
+  day.querySelector("[data-day-link]")?.click();
+});
+
 function initCalendar(root) {
   root.querySelectorAll("[data-day-list]").forEach((list) => {
     if (list.dataset.sortReady) return;
@@ -435,6 +447,15 @@ function initCalendar(root) {
       ghostClass: "opacity-40",
       delay: 150,
       delayOnTouchOnly: true,
+      // A drop can end in a click on the day; the click must not also choose that day.
+      onStart() {
+        calendarDragging = true;
+      },
+      onEnd() {
+        setTimeout(() => {
+          calendarDragging = false;
+        }, 0);
+      },
       onAdd(event) {
         const task = event.item.dataset.task;
         const day = event.to.dataset.dayList;
