@@ -14,8 +14,9 @@
             class="{{ add_classes('page') }}">{{ icon("plus") }}Add job</button>
   {% endcall %}
   {#- `board` (app.js) remembers whether Rejected is open; it sits around the region,
-      so reloading the region doesn't close the column again. -#}
-  <div x-data="board" data-rejected="closed" x-bind:data-rejected="rejectedState"
+      so reloading the region doesn't close the column again. The first value comes
+      from the `board_rejected` cookie (D-217), so the column doesn't jump on load. -#}
+  <div x-data="board" data-rejected="{{ 'open' if rejected_open else 'closed' }}" x-bind:data-rejected="rejectedState"
        class="group/board w-full px-4 pt-5 pb-8 md:px-8">
     <div class="flex flex-col gap-[18px]">
       {% include "applications/_toolbar.html" %}

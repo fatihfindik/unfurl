@@ -34,7 +34,7 @@ The clickable prototype in `docs/prototype/` is the design reference for layout,
 - Personal instance (Fatih's real data, D-155): `scripts/start_personal.sh` on http://127.0.0.1:8100 (it creates the external volumes, D-190); backup `scripts/backup_personal.sh`, restore `scripts/restore_personal.sh`. Never test against it: test copies use `UNFURL_PROJECT`/`UNFURL_PORT`/`UNFURL_ENV_FILE` and are removed with `scripts/remove_test_copy.sh <project>`. Never `docker volume rm`/`prune` its volumes.
 
 ## Milestone status
-The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a → M8b → M9a → M13d → M14a → M14b; no deploy for now (D-155). Next: M15a1 → M15a2 → M15b → M15c (Canva documents + Claude Desktop flow, D-206; plan `docs/plans/M15.md`).
+The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a → M8b → M9a → M13d → M14a → M14b; no deploy for now (D-155). Next: UX1-A → UX1-B → UX1-C (UX improvements; plan `docs/plans/UX1.md`).
 - [x] M0 Project skeleton
 - [x] M1a Authentication: session core, CSRF, redirects, entitlements
 - [x] M1b Authentication: email verification, password reset, login lockout
@@ -67,5 +67,8 @@ The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a 
 - [x] M15a2 Canva documents: sent PDFs and locks (D-208)
 - [x] M15b Claude Desktop: fit check and document review via MCP (D-209, D-210)
 - [x] M15c Claude Desktop: mock interview practice via MCP (D-211)
+- [x] UX1-A Remember the Rejected column toggle (D-217)
+- [ ] UX1-B Interview stages on the board (D-218)
+- [ ] UX1-C Calendar view in the Learning plan (D-219)
 
 Update this checklist when a milestone is done.

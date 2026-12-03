@@ -842,3 +842,10 @@
 - "Never overwrite the user's words": saving an answer draft into an existing question appends below it with a date line; Undo removes only what it added, and only if nothing changed since.
 - Write and its Undo copy in one transaction (`flush`, then commit once): otherwise a crash between the two leaves a change that can't be undone.
 - JSON columns need care in SQLAlchemy: changing a dict inside the list is not noticed, so build a new list and assign it.
+
+## UX1-A — Remember the Rejected column toggle (2026-12-03, log written by Claude)
+
+- Prototype first: a clickable HTML page with the app's own colours let Fatih try three ideas in minutes; the feedback (no "Counts as" choice, drag only Interview stages, calendar inside the Plan card) changed the plan before any code was written.
+- A UI preference the server must know on the first paint goes in a cookie, not `localStorage`: the server reads it and draws the page in the right state, so nothing jumps while loading.
+- A cookie is user input: only the exact value `open` counts, every other value means "closed", so a tampered cookie can't inject HTML.
+- Alpine's `init()` runs before the other directives of the same element, so a component can start from a value the server put in a `data-*` attribute.

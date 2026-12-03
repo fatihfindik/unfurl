@@ -6,7 +6,8 @@
     a dropped card (the card being dragged, .sortable-chosen, is the one card not hidden:
     SortableJS can't drop a card into a list that hides it). Open or closed is kept by the `board` Alpine data on the element
     around the region (index.html), as data-rejected="open" or "closed", so it survives a reload
-    of the region; the group-data-* classes below read it. -#}
+    of the region; the group-data-* classes below read it. The choice is kept in the
+    `board_rejected` cookie (D-217), so a new visit opens the board the same way. -#}
 {% from "applications/_status.html" import status_dot %}
 <div class="overflow-x-auto">
   <div class="grid min-w-[1120px] grid-cols-[repeat(5,minmax(220px,1fr))] gap-3.5">
@@ -19,7 +20,7 @@
           <span class="ml-auto text-xs font-semibold text-text-3">{{ column.count }}</span>
           {%- if closable %}
             <button type="button" x-on:click="toggleRejected" aria-controls="board-list-rejected"
-                    aria-expanded="false" x-bind:aria-expanded="rejectedOpen"
+                    aria-expanded="{{ 'true' if rejected_open else 'false' }}" x-bind:aria-expanded="rejectedOpen"
                     class="text-xs font-semibold text-link hover:underline">
               <span class="group-data-[rejected=open]/board:hidden">Show</span>
               <span class="hidden group-data-[rejected=open]/board:inline">Hide</span>

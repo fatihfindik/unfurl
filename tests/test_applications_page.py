@@ -182,6 +182,33 @@ def test_rejected_starts_closed_but_still_takes_a_dropped_card(auth_client, sess
     assert "toggleRejected" not in column_html(html, "saved")
 
 
+def rejected_toggle(html: str) -> str:
+    return re.search(r'<button[^>]*x-on:click="toggleRejected".*?</button>', html, re.S).group(0)
+
+
+def test_the_cookie_opens_rejected_on_the_server(auth_client, session, user):
+    # D-217: the Show / Hide choice is kept, so the page starts the way it was left.
+    add(session, user)
+    auth_client.cookies.set("board_rejected", "open")
+
+    html = auth_client.get("/").text
+
+    assert 'data-rejected="open"' in html
+    assert 'aria-expanded="true"' in rejected_toggle(html)
+
+
+@pytest.mark.parametrize("value", ["closed", "", "OPEN", '"><script>x</script>'])
+def test_any_other_rejected_cookie_value_means_closed(auth_client, session, user, value):
+    add(session, user)
+    auth_client.cookies.set("board_rejected", value)
+
+    html = auth_client.get("/").text
+
+    assert 'data-rejected="closed"' in html
+    assert 'aria-expanded="false"' in rejected_toggle(html)
+    assert "<script>x</script>" not in html
+
+
 def test_a_column_shows_twenty_cards_then_show_more(auth_client, session, user):
     for number in range(23):
         add(session, user, f"Company {number:02d}")
