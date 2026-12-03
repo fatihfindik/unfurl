@@ -4,7 +4,9 @@
     below as full rows (tick, edit, reschedule, delete). The jobs' next steps
     ("Job steps") are shown for context: grey and dashed, and not draggable.
 
-    Task chips carry data-task and their day data-day for drag and drop (step 3).
+    Drag and drop (app.js, initCalendar): every day's chip list (data-day-list) takes
+    an open task (data-draggable); dropping it sends the menu's Reschedule request,
+    with Undo. Done tasks and job steps stay where they are.
     Context: calendar (app/routers/learning.py calendar_context), view, goal_*. -#}
 {% from "components/icons.html" import icon %}
 {% from "learning/_parts.html" import goal_badge_classes, goal_dot_classes, task_item, done_item %}
@@ -41,7 +43,7 @@
                {%- if cell.selected %} aria-current="date"{% endif %}
                class="inline-flex size-6 items-center justify-center self-start rounded-full text-xs font-bold no-underline {{ 'bg-[#4F46E5] text-white' if cell.today else 'text-text hover:bg-muted' }}">{{ cell.number }}</a>
             {#- Chips from sm up; on a phone colored dots. -#}
-            <div data-day-list="{{ cell.iso }}" class="hidden min-w-0 flex-col gap-0.5 sm:flex">
+            <div data-day-list="{{ cell.iso }}" class="hidden min-h-5 min-w-0 flex-1 flex-col gap-0.5 sm:flex">
               {%- for item in shown %}{{ chip(item) }}{% endfor %}
             </div>
             {%- if cell.chips | length > c.day_chips %}
@@ -70,7 +72,7 @@
             <span class="text-[13px] font-bold {{ 'text-link' if cell.today else 'text-text' }}">{{ cell.weekday }}{{ " · Today" if cell.today }}</span>
             <span class="text-[11px] text-text-3">{{ cell.short }}</span>
           </a>
-          <div data-day-list="{{ cell.iso }}" class="flex min-h-6 min-w-0 flex-col gap-1">
+          <div data-day-list="{{ cell.iso }}" class="flex min-h-6 min-w-0 flex-1 flex-col gap-1">
             {%- for item in cell.chips %}{{ chip(item, wrap=True) }}{% endfor %}
           </div>
         </section>

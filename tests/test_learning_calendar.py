@@ -2,6 +2,7 @@
 (interviews, follow-ups…) on the days they fall."""
 
 import datetime as dt
+import json
 import re
 
 import pytest
@@ -11,6 +12,7 @@ from app.services import application_service as apps
 from app.services import clock
 from app.services import learning_service as learning
 from app.services.auth_service import create_user
+from tests.helpers import csrf_token
 
 TODAY = dt.date(2026, 12, 3)
 MONDAY = dt.date(2026, 11, 30)
@@ -322,3 +324,100 @@ def test_the_region_reloads_the_same_calendar(auth_client, session, user):
     html = calendar(auth_client, cal="week", date="2026-12-03", steps=1).text
 
     assert 'hx-get="/learning?view=calendar&amp;cal=week&amp;date=2026-12-03&amp;steps=1"' in html
+
+
+# --- Drag to reschedule, with Undo (step 3) -----------------------------------------------------
+
+
+def post(client, url, **data):
+    return client.post(
+        url, data=data, headers={"HX-Request": "true", "X-CSRF-Token": csrf_token(client)}
+    )
+
+
+def events(response) -> dict:
+    return json.loads(response.headers["HX-Trigger"])
+
+
+def test_open_tasks_can_be_dragged_done_ones_and_steps_cannot(auth_client, session, user):
+    sql = goal(session, user)
+    open_task = task(session, user, sql, "Open", TODAY)
+    done_task = task(session, user, sql, "Done", TODAY, done=True)
+    job(session, user, "Adyen", status="interview", interview_at=clock.to_utc(TODAY, dt.time(14)))
+
+    html = calendar(auth_client, cal="week", date="2026-12-03").text
+
+    assert f'data-task="{open_task.id}" data-draggable' in html
+    assert f'data-task="{done_task.id}" data-draggable' not in html
+    assert 'data-day-list="2026-12-03"' in html
+    assert html.count("data-draggable") == 1
+
+
+def test_reschedule_has_undo(auth_client, session, user):
+    sql = goal(session, user)
+    moved = task(session, user, sql, "Joins", TODAY)
+
+    response = post(auth_client, f"/learning/tasks/{moved.id}/reschedule", due_date="2026-12-05")
+
+    toast = events(response)["toast"]
+    assert toast["undo_url"] == "/learning/reschedule/undo"
+    session.refresh(moved)
+    assert moved.due_date == dt.date(2026, 12, 5)
+
+    undone = post(auth_client, "/learning/reschedule/undo", token=toast["undo_token"])
+
+    assert events(undone)["toast"]["message"] == "Undone."
+    session.refresh(moved)
+    assert moved.due_date == TODAY
+    again = post(auth_client, "/learning/reschedule/undo", token=toast["undo_token"])
+    assert events(again)["toast"]["message"] == "Nothing to undo."
+
+
+def test_dropping_on_the_same_day_changes_nothing_and_says_nothing(auth_client, session, user):
+    sql = goal(session, user)
+    same = task(session, user, sql, "Joins", TODAY)
+
+    response = post(
+        auth_client, f"/learning/tasks/{same.id}/reschedule", due_date=TODAY.isoformat()
+    )
+
+    assert "toast" not in events(response)
+
+
+@pytest.mark.parametrize("change", ["moved again", "done", "deleted"])
+def test_undo_leaves_a_task_that_changed_meanwhile(auth_client, session, user, change):
+    sql = goal(session, user)
+    moved = task(session, user, sql, "Joins", TODAY)
+    response = post(auth_client, f"/learning/tasks/{moved.id}/reschedule", due_date="2026-12-05")
+    if change == "moved again":
+        moved.due_date = dt.date(2026, 12, 6)
+    elif change == "done":
+        moved.done, moved.done_at = True, utcnow()
+    else:
+        moved.deleted_at = utcnow()
+    session.add(moved)
+    session.commit()
+
+    undone = post(
+        auth_client, "/learning/reschedule/undo", token=events(response)["toast"]["undo_token"]
+    )
+
+    assert events(undone)["toast"]["message"] == "Nothing to undo."
+    session.refresh(moved)
+    assert moved.due_date != TODAY
+
+
+def test_a_reschedule_token_of_another_user_or_kind_does_nothing(auth_client, session, user):
+    from app.services import undo_service
+
+    sql = goal(session, user)
+    moved = task(session, user, sql, "Joins", dt.date(2026, 12, 5))
+    other = create_user(session, email="other@example.com", password="y" * 12, full_name="O")
+    theirs = undo_service.make_reschedule_token(other, moved.id, "2026-12-03", "2026-12-05")
+    tick = undo_service.make_learning_token(user, moved.id, False)
+
+    for token in (theirs, tick, "nonsense"):
+        undone = post(auth_client, "/learning/reschedule/undo", token=token)
+        assert events(undone)["toast"]["message"] == "Nothing to undo."
+    session.refresh(moved)
+    assert moved.due_date == dt.date(2026, 12, 5)

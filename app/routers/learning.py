@@ -176,7 +176,9 @@ def plan_choice(request: Request, today: dt.date) -> tuple[PlanChoice, dict[str,
 
 
 def remember_choices(response: Response, remember: dict[str, str]) -> Response:
-    """Write the plan's cookies. Not secret, read by the server only for the page."""
+    """Write the plan's cookies. Like the theme cookie, deliberately not Secure: the
+    values are fixed, non-personal words read only to draw the page (security review
+    UX1-C, W1). A link from another site can change them; that only changes the view."""
     for name, value in remember.items():
         response.set_cookie(
             name, value, max_age=PREFERENCE_SECONDS, path="/", samesite="lax", httponly=True
@@ -621,9 +623,44 @@ def task_reschedule(
         due_date = check_task_date(data.get("due_date") or None)
     except ValueError as exc:
         return Response(status_code=204, headers=page_events(toast=str(exc)))
+    old = task.due_date
+    if due_date == old:  # dropped on its own day
+        return Response(
+            status_code=204, headers={"HX-Trigger": json.dumps({"learning-changed": True})}
+        )
     learning.reschedule(session, user, task, due_date)
     toast = f"Moved to {day_text(due_date, clock.today())}."
-    return Response(status_code=204, headers=page_events(toast=toast))
+    # Undo (UX1-C, D-219): from the menu's Reschedule and from dragging on the calendar.
+    token = undo_service.make_reschedule_token(user, task.id, old.isoformat(), due_date.isoformat())
+    return Response(
+        status_code=204,
+        headers=page_events(toast=toast, undo_url=RESCHEDULE_UNDO_URL, undo_token=token),
+    )
+
+
+RESCHEDULE_UNDO_URL = "/learning/reschedule/undo"
+
+
+@router.post("/learning/reschedule/undo")
+@limiter.limit("60/minute")
+def reschedule_undo(request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm):
+    """Undo of "Moved to …": the old date comes back while the task is still live, open
+    and on the new date; otherwise nothing changes."""
+    found = undo_service.read_reschedule_token(user, str(data.get("token", "")))
+    message = "Nothing to undo."
+    if found is not None:
+        task_id, old, new = found
+        task = session.exec(
+            learning.live_tasks_query(user).where(LearningTask.id == task_id)
+        ).first()
+        try:
+            old_day, new_day = dt.date.fromisoformat(old), dt.date.fromisoformat(new)
+        except ValueError:
+            task = None
+        if task is not None and not task.done and task.due_date == new_day:
+            learning.reschedule(session, user, task, old_day)
+            message = "Undone."
+    return Response(status_code=204, headers=page_events(toast=message))
 
 
 # --- Editing a task (#39, D-116, D-117) ---------------------------------------------------

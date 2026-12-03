@@ -414,11 +414,43 @@ function initStages(root) {
   });
 }
 
+// The Learning calendar (UX1-C, D-219): an open task is dragged to another day. Each
+// day's chip list (data-day-list="2026-12-04") is a Sortable in the "calendar" group;
+// only open tasks (data-draggable) move, and the order inside a day doesn't matter.
+// A drop sends the same request as the task menu's Reschedule; its answer (a toast
+// with Undo, "learning-changed") reloads the region with the server's dates.
+function initCalendar(root) {
+  root.querySelectorAll("[data-day-list]").forEach((list) => {
+    if (list.dataset.sortReady) return;
+    list.dataset.sortReady = "true";
+    Sortable.create(list, {
+      group: "calendar",
+      draggable: "[data-draggable]",
+      sort: false,
+      animation: 150,
+      ghostClass: "opacity-40",
+      delay: 150,
+      delayOnTouchOnly: true,
+      onAdd(event) {
+        const task = event.item.dataset.task;
+        const day = event.to.dataset.dayList;
+        if (!/^\d+$/.test(task) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+        htmx.ajax("POST", `/learning/tasks/${task}/reschedule`, {
+          source: event.to,
+          swap: "none",
+          values: { due_date: day },
+        });
+      },
+    });
+  });
+}
+
 // htmx.onLoad runs for the first page and for every piece of HTML htmx puts in,
 // so lists that come back after a save or a move get drag and drop again.
 htmx.onLoad(initSortable);
 htmx.onLoad(initBoard);
 htmx.onLoad(initStages);
+htmx.onLoad(initCalendar);
 
 // The filter form sends every field, also the empty ones. Leaving out empty fields
 // and the default view keeps the address short ("/?q=acme", not
