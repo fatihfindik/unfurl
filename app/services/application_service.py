@@ -5,6 +5,7 @@ Routes only call this module. Every query filters by user_id (CLAUDE.md).
 
 import datetime as dt
 import hashlib
+import re
 import unicodedata
 from dataclasses import dataclass
 
@@ -195,6 +196,52 @@ def board(
     for card in _jobs(session, user, filters):
         columns[card.status].append(card)
     return columns
+
+
+@dataclass
+class Column:
+    """One column of the board: a status, or inside Interview one stage (D-218)."""
+
+    key: str  # "saved" … "rejected", or "interview-<stage id>"
+    status: str
+    stage: InterviewStage | None
+    cards: list[Application]
+
+
+def board_columns(session: Session, user: User, filters: Filters = NO_FILTERS) -> list[Column]:
+    """The board's columns left to right, each with its cards top to bottom (archived
+    ones at the bottom, with "Show archived"). Interview has one column per stage."""
+    stages = stage_service.stages(session, user)
+    columns: list[Column] = []
+    for status in BOARD_STATUSES:
+        if status == "interview" and stages:
+            columns += [Column(f"interview-{s.id}", status, s, []) for s in stages]
+        else:  # also Interview for an account without stages (reads never write)
+            columns.append(Column(status, status, None, []))
+    by_key = {column.key: column for column in columns}
+    first_interview = next(column for column in columns if column.status == "interview")
+    for card in _jobs(session, user, filters):
+        key = f"interview-{card.interview_stage_id}" if card.status == "interview" else card.status
+        if key in by_key:
+            by_key[key].cards.append(card)
+        else:  # an interview card without a (live) stage: never with our own data
+            first_interview.cards.append(card)
+    return columns
+
+
+# A column on the board, as the browser names it: a status, or "interview-<stage id>".
+_STAGE_COLUMN = re.compile(r"interview-([1-9][0-9]{0,9})")
+
+
+def parse_column(value: str) -> tuple[str, int | None] | None:
+    """(status, stage id or None) of a column name, or None if it isn't one (D-218).
+    Only the shape is checked here; the caller checks the stage is the user's."""
+    if value in BOARD_STATUSES:
+        return value, None
+    found = _STAGE_COLUMN.fullmatch(value or "")
+    if found and int(found.group(1)) <= MAX_ID:
+        return "interview", int(found.group(1))
+    return None
 
 
 def counts(session: Session, user: User) -> dict[str, int]:

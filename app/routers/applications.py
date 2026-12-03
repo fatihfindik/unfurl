@@ -14,7 +14,14 @@ from sqlmodel import Session
 from starlette.datastructures import FormData
 
 from app.db import get_session
-from app.models import CoverLetter, CVDocument, ExternalDocument, User
+from app.models import (
+    Application,
+    CoverLetter,
+    CVDocument,
+    ExternalDocument,
+    InterviewStage,
+    User,
+)
 from app.models.application import BOARD_STATUSES, MAX_DESCRIPTION
 from app.schemas.application import (
     ADD_JOB_STATUSES,
@@ -109,10 +116,18 @@ TOO_MANY_APPLICATIONS = (
 )
 
 
+def column_title(session: Session, application: Application) -> str:
+    """The name of the card's column: its status, or inside Interview its stage (D-218)."""
+    if application.status == "interview" and application.interview_stage_id:
+        stage = session.get(InterviewStage, application.interview_stage_id)
+        if stage is not None:
+            return stage.name
+    return STATUS_TITLES[application.status]
+
+
 def board_context(session: Session, user: User, query: BoardQuery) -> dict:
     """What the page needs for the board or the list. Both views share the counts
     per status (column headings, summary cards above the list)."""
-    cards = application_service.board(session, user, query.filters)
     context = {
         "query": query,
         "attention": attention_items(session, user),
@@ -132,19 +147,22 @@ def board_context(session: Session, user: User, query: BoardQuery) -> dict:
         return context | list_context(session, user, query)
 
     columns = []
-    for status in BOARD_STATUSES:
-        show_all = status in query.more
+    for column in application_service.board_columns(session, user, query.filters):
+        show_all = column.key in query.more
         columns.append(
             {
-                "key": status,
-                "title": STATUS_TITLES[status],
-                "count": len(cards[status]),  # with the filters: what the column holds
-                "cards": cards[status] if show_all else cards[status][:COLUMN_LIMIT],
+                "key": column.key,
+                "status": column.status,
+                # An Interview stage has its own name (D-218).
+                "title": column.stage.name if column.stage else STATUS_TITLES[column.status],
+                "count": len(column.cards),  # with the filters: what the column holds
+                "cards": column.cards if show_all else column.cards[:COLUMN_LIMIT],
                 # Where "Show more" leads; empty when every card is shown already.
-                "more_url": "" if show_all else query.with_more(status).url,
+                "more_url": "" if show_all else query.with_more(column.key).url,
             }
         )
-    return context | {"columns": columns}
+    stage_count = sum(1 for column in columns if column.get("status") == "interview")
+    return context | {"columns": columns, "stage_count": stage_count}
 
 
 ATTENTION_SHOWN = 3  # the most urgent ones; the rest under "Show all (n)" (SPEC §6.3)
@@ -317,21 +335,26 @@ def application_move(
     application_id: str,
     data: SubmittedForm,
 ):
-    """A card was dropped on the board (D-063): `status` is the column, `after_id` the
-    card above it (empty at the top). The answer has no HTML: the page reloads the
-    board itself, so it always shows what is stored."""
+    """A card was dropped on the board (D-063): `column` is the column ("applied", or
+    "interview-<stage id>" for an Interview stage, D-218; `status` from older pages),
+    `after_id` the card above it (empty at the top). The answer has no HTML: the page
+    reloads the board itself, so it always shows what is stored."""
     application = application_service.get_owned_application(session, user, application_id)
+    column = application_service.parse_column(str(data.get("column") or data.get("status") or ""))
+    if column is None:
+        raise HTTPException(status_code=422)
+    status, stage_id = column
     before = application_service.note(session, user, application)
     try:
         event = application_service.move(
-            session, user, application, str(data.get("status", "")), data.get("after_id") or None
+            session, user, application, status, data.get("after_id") or None, stage_id=stage_id
         )
-    except application_service.NotOnBoard:
+    except (application_service.NotOnBoard, application_service.BadColumn):
         raise HTTPException(status_code=422) from None
 
     if event is None:  # only the order changed: no toast (D-065)
         return Response(status_code=204, headers={"HX-Trigger": "applications-changed"})
-    toast = f"{application.company} moved to {STATUS_TITLES[application.status]}."
+    toast = f"{application.company} moved to {column_title(session, application)}."
     more = {"open-interview": application.id} if application.status == "interview" else {}
     return Response(
         status_code=204,

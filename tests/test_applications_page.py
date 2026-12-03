@@ -7,6 +7,7 @@ import pytest
 
 from app.models.base import utcnow
 from app.services import application_service as apps
+from app.services import stage_service
 from app.services.auth_service import create_user
 
 
@@ -38,10 +39,12 @@ def test_the_board_has_five_columns_in_order(auth_client, session, user):
 
     html = auth_client.get("/").text
 
-    assert re.findall(r'data-column="(\w+)"', html) == [
+    # Interview is one column per stage (D-218); a new account has one stage.
+    stage = stage_service.stages(session, user)[0]
+    assert re.findall(r'<section[^>]*data-column="([\w-]+)"', html) == [
         "saved",
         "applied",
-        "interview",
+        f"interview-{stage.id}",
         "offer",
         "rejected",
     ]

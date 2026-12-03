@@ -301,7 +301,7 @@ function initSortable(root) {
 }
 
 // Drag and drop on the board (SPEC §6.7, D-063). Every column's card list
-// (data-board-list, data-status) is a Sortable in the same group, so a card can be
+// (data-board-list, data-column) is a Sortable in the same group, so a card can be
 // dropped into another column or at another place in its own.
 // The server is told the column and the card above (after_id), not a number: with
 // filters or "Show more" the cards on screen are not the whole column.
@@ -335,7 +335,8 @@ function initBoard(root) {
         htmx.ajax("PATCH", `/applications/${card.dataset.card}/move`, {
           source: event.to,
           swap: "none",
-          values: { status: event.to.dataset.status, after_id: above ? above.dataset.card : "" },
+          // The column: a status, or "interview-<id>" for an Interview stage (D-218).
+          values: { column: event.to.dataset.column, after_id: above ? above.dataset.card : "" },
         });
       },
     });

@@ -76,7 +76,7 @@ def test_search_works_on_the_board_too(auth_client, jobs):
     html = auth_client.get("/?q=data").text
 
     assert sorted(cards(html)) == ["Acme", "Şişecam"]
-    column = re.search(r'data-column="interview".*?</h2>', html, re.S).group(0)
+    column = re.search(r'data-column="interview-\d+".*?</h2>', html, re.S).group(0)
     assert ">1</span>" in column  # the column counts what it shows
 
 
