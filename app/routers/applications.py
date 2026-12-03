@@ -422,6 +422,8 @@ def timeline_text(event, source_name: str) -> str:
         before = STATUS_TITLES.get(event.from_status or "", event.from_status)
         after = STATUS_TITLES.get(event.to_status or "", event.to_status)
         return f"Status: {before} → {after}"
+    if event.type == "stage_changed":  # between two Interview stages (D-218)
+        return f"Moved to {event.message or 'another stage'}"
     if event.type == "note_added":
         return f"Note: {event.message or ''}"
     return {"archived": "Archived", "restored": "Restored"}.get(event.type, event.message or "")

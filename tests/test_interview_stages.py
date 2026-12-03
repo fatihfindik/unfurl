@@ -7,8 +7,9 @@ import pytest
 from fastapi import HTTPException
 from sqlmodel import select
 
-from app.models import Application, InterviewStage
+from app.models import Application, ApplicationEvent, InterviewStage
 from app.models.base import utcnow
+from app.services import application_service as apps
 from app.services import stage_service
 from app.services.auth_service import create_user
 from app.services.stage_service import BadOrder, StageProblem
@@ -285,3 +286,159 @@ def test_old_deleted_stages_are_removed_on_the_next_delete(session, user):
     remaining = {stage.name for stage in session.exec(select(InterviewStage))}
     assert "Old" not in remaining
     assert "Recent" in remaining  # still within its Undo time
+
+
+# --- The board: moving cards between stages (step 2) ----------------------------------------
+
+
+def job(session, user, company="Acme", status="saved", **fields):
+    return apps.create(session, user, company=company, job_title="Analyst", status=status, **fields)
+
+
+def two_stages(session, user):
+    first = stage_service.stages(session, user)[0]
+    technical = stage_service.create(session, user, "Technical interview")
+    return first, technical
+
+
+def events(session, application) -> list[str]:
+    rows = session.exec(
+        select(ApplicationEvent).where(ApplicationEvent.application_id == application.id)
+    )
+    return [event.type for event in rows]
+
+
+def test_into_interview_without_a_stage_goes_to_the_leftmost(session, user):
+    first, _ = two_stages(session, user)
+    card_ = job(session, user)
+
+    apps.move(session, user, card_, "interview")
+
+    assert card_.status == "interview" and card_.interview_stage_id == first.id
+
+
+def test_into_a_named_stage(session, user):
+    _, technical = two_stages(session, user)
+    card_ = job(session, user, status="applied")
+
+    event = apps.move(session, user, card_, "interview", stage_id=technical.id)
+
+    assert event.type == "status_changed"
+    assert card_.interview_stage_id == technical.id
+
+
+def test_between_stages_the_status_stays_and_a_stage_event_is_written(session, user):
+    first, technical = two_stages(session, user)
+    card_ = job(session, user, status="interview")
+    applied_at, activity = card_.applied_at, card_.last_activity_at
+
+    event = apps.move(session, user, card_, "interview", stage_id=technical.id)
+
+    assert event.type == "stage_changed" and event.message == "Technical interview"
+    assert card_.status == "interview" and card_.interview_stage_id == technical.id
+    assert card_.applied_at == applied_at
+    assert card_.last_activity_at >= activity
+    assert events(session, card_) == ["created", "stage_changed"]  # no status_changed
+
+
+def test_between_stages_no_document_is_locked_again(session, user, monkeypatch):
+    first, technical = two_stages(session, user)
+    card_ = job(session, user, status="interview")
+    calls = []
+    monkeypatch.setattr(apps, "lock_sent_documents", lambda *args: calls.append(args))
+
+    apps.move(session, user, card_, "interview", stage_id=technical.id)
+
+    assert calls == []
+
+
+def test_leaving_interview_clears_the_stage(session, user):
+    _, technical = two_stages(session, user)
+    card_ = job(session, user, status="interview", stage_id=technical.id)
+
+    apps.move(session, user, card_, "offer")
+
+    assert card_.interview_stage_id is None
+
+
+def test_positions_are_numbered_per_stage(session, user):
+    first, technical = two_stages(session, user)
+    a = job(session, user, "A", status="interview")
+    b = job(session, user, "B", status="interview")
+    c = job(session, user, "C", status="interview", stage_id=technical.id)
+
+    apps.move(session, user, b, "interview", stage_id=technical.id, after_id=c.id)
+
+    assert [x.id for x in apps.column_of(session, user, "interview", first.id)] == [a.id]
+    assert [x.id for x in apps.column_of(session, user, "interview", technical.id)] == [c.id, b.id]
+    for x in (a, b, c):
+        session.refresh(x)
+    assert (a.position, c.position, b.position) == (0, 0, 1)
+
+
+def test_a_dead_or_foreign_stage_is_refused(session, user, other):
+    first, technical = two_stages(session, user)
+    theirs = stage_service.stages(session, other)[0]
+    card_ = job(session, user)
+    stage_service.delete(session, user, technical, first)
+
+    for bad in (technical.id, theirs.id, 0, 2**31):
+        with pytest.raises(apps.BadColumn):
+            apps.move(session, user, card_, "interview", stage_id=bad)
+        with pytest.raises(apps.BadColumn):
+            job(session, user, "New", status="interview", stage_id=bad)
+    session.refresh(card_)
+    assert card_.status == "saved"
+
+
+def test_archive_and_restore_keep_the_stage(session, user):
+    _, technical = two_stages(session, user)
+    card_ = job(session, user, status="interview", stage_id=technical.id)
+
+    apps.archive(session, user, card_)
+    assert card_.interview_stage_id == technical.id
+    apps.restore(session, user, card_)
+    assert card_.interview_stage_id == technical.id and card_.position == 0
+
+
+def undo_last(session, user, card_, before):
+    """What the router does: note before, act, note after, then Undo with the change."""
+    after = apps.note(session, user, card_)
+    fields = apps.changes(before, after)
+    newest = apps.newest_event_id(session, card_)
+    made = apps.made_since(session, user, card_, before)
+    return fields, newest, made["events"]
+
+
+def test_undo_takes_a_card_back_to_its_stage_and_place(session, user):
+    first, technical = two_stages(session, user)
+    a = job(session, user, "A", status="interview")
+    b = job(session, user, "B", status="interview")  # top: B, A
+    before = apps.note(session, user, b)
+    apps.move(session, user, b, "interview", stage_id=technical.id)
+    fields, newest, event_ids = undo_last(session, user, b, before)
+    assert "index" in fields  # the stage changed, so the place is kept for Undo
+
+    apps.undo_change(session, user, b.id, event_ids, newest, fields)
+
+    session.refresh(a)
+    session.refresh(b)
+    assert b.interview_stage_id == first.id
+    assert [x.id for x in apps.column_of(session, user, "interview", first.id)] == [b.id, a.id]
+    assert (b.position, a.position) == (0, 1)
+    assert apps.column_of(session, user, "interview", technical.id) == []
+
+
+def test_undo_into_a_deleted_stage_goes_to_the_leftmost(session, user):
+    first, technical = two_stages(session, user)
+    final = stage_service.create(session, user, "Final")
+    card_ = job(session, user, status="interview", stage_id=technical.id)
+    before = apps.note(session, user, card_)
+    apps.move(session, user, card_, "offer")
+    fields, newest, event_ids = undo_last(session, user, card_, before)
+    stage_service.delete(session, user, technical, final)
+
+    apps.undo_change(session, user, card_.id, event_ids, newest, fields)
+
+    session.refresh(card_)
+    assert card_.status == "interview" and card_.interview_stage_id == first.id

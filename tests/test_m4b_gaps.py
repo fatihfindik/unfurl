@@ -383,7 +383,10 @@ def test_saving_an_interview_restores_an_archived_job_and_undo_archives_it_again
     job = fresh(session, archived)
     assert (job.status, job.archived) == ("interview", False)
     assert job.interview_at is not None
-    assert [c.id for c in apps.column_of(session, user, "interview")] == [job.id]
+    # Interview columns are stages (D-218): the job is in the leftmost one.
+    assert job.interview_stage_id is not None
+    column = apps.column_of(session, user, "interview", job.interview_stage_id)
+    assert [c.id for c in column] == [job.id]
 
     result = undo(auth_client, toast_of(response)["undo_token"])
 

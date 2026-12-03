@@ -19,11 +19,18 @@ from app.models import (
     CoverLetter,
     CVDocument,
     ExternalDocument,
+    InterviewStage,
     User,
 )
 from app.models.application import BOARD_STATUSES, INTERVIEW_TYPES, NEXT_ACTION_TYPES
 from app.models.base import as_utc, utcnow
-from app.services import clock, cover_letter_service, document_service, profile_service
+from app.services import (
+    clock,
+    cover_letter_service,
+    document_service,
+    profile_service,
+    stage_service,
+)
 from app.services import next_step_service as next_step_text
 from app.services.url_service import canonical_url, detect_source
 
@@ -45,6 +52,11 @@ class NotOnBoard(Exception):
 class CannotLink(Exception):
     """This CV can't be linked or unlinked here (locked, a master, someone else's, or
     used by another application)."""
+
+
+class BadColumn(Exception):
+    """The board column a card should go to doesn't exist (any more): an unknown or
+    deleted Interview stage, or another user's (D-218)."""
 
 
 class NothingToUndo(Exception):
@@ -83,19 +95,46 @@ def get_owned_application(
     return application
 
 
-def column_of(session: Session, user: User, status: str) -> list[Application]:
-    """The cards of one board column, top to bottom. Archived cards are not in it."""
-    return list(
-        session.exec(
-            select(Application)
-            .where(
-                Application.user_id == user.id,
-                Application.status == status,
-                col(Application.archived).is_(False),
-            )
-            .order_by(col(Application.position), col(Application.id))
-        )
+def column_of(
+    session: Session, user: User, status: str, stage_id: int | None = None
+) -> list[Application]:
+    """The cards of one board column, top to bottom. Archived cards are not in it.
+
+    A column is a status, and inside Interview also a stage (D-218): pass the card's
+    `interview_stage_id` with "interview". Cards keep their place (`position`) per
+    column, so each Interview stage is numbered on its own (D-063)."""
+    query = select(Application).where(
+        Application.user_id == user.id,
+        Application.status == status,
+        col(Application.archived).is_(False),
     )
+    if status == "interview":
+        stage = Application.interview_stage_id
+        query = query.where(stage == stage_id if stage_id is not None else col(stage).is_(None))
+    return list(session.exec(query.order_by(col(Application.position), col(Application.id))))
+
+
+def live_stage_id(session: Session, user: User, stage_id) -> int:
+    """`stage_id` if it is a live Interview stage of this user, else BadColumn."""
+    if type(stage_id) is not int or not 0 < stage_id <= MAX_ID:
+        raise BadColumn
+    if stage_id not in {stage.id for stage in stage_service.stages(session, user)}:
+        raise BadColumn
+    return stage_id
+
+
+def _stage_for(
+    session: Session, user: User, application: Application, status: str, stage_id: int | None
+) -> int | None:
+    """The Interview stage a card in `status` goes to (D-218): None outside Interview;
+    else the given stage, else the one it is in already, else the leftmost stage."""
+    if status != "interview":
+        return None
+    if stage_id is not None:
+        return stage_id
+    if application.status == "interview" and application.interview_stage_id is not None:
+        return application.interview_stage_id
+    return stage_service.first_stage(session, user).id
 
 
 @dataclass(frozen=True)
@@ -235,6 +274,7 @@ def create(
     status: str = "saved",
     salary_text: str | None = None,
     posting_closes_at: dt.date | None = None,
+    stage_id: int | None = None,
 ) -> Application:
     """Save a new job at the top of its column, with a "created" event.
     The values were already checked by the form (app.schemas.application) or, from
@@ -261,7 +301,10 @@ def create(
         # SPEC §5.6: an application that is "applied" has the date it was sent.
         applied_at=today() if status == "applied" else None,
     )
-    _renumber([application, *column_of(session, user, status)])
+    if stage_id is not None:
+        stage_id = live_stage_id(session, user, stage_id)
+    application.interview_stage_id = _stage_for(session, user, application, status, stage_id)
+    _renumber([application, *column_of(session, user, status, application.interview_stage_id)])
     session.add(application)
     session.flush()  # gives the application its id, for the event
     _add_event(session, application, "created", to_status=status)
@@ -271,7 +314,13 @@ def create(
 
 
 def move(
-    session: Session, user: User, application: Application, status: str, after_id=None
+    session: Session,
+    user: User,
+    application: Application,
+    status: str,
+    after_id=None,
+    *,
+    stage_id: int | None = None,
 ) -> ApplicationEvent | None:
     """Put a card into the column `status`, right below the card `after_id` (or at the
     top when after_id is empty). Dragging a card on the board ends here (D-063).
@@ -280,15 +329,24 @@ def move(
     inside its column only changes the order and returns None. The browser names
     the card above instead of a number, because with filters or "Show more" the
     cards on screen are not the whole column.
+
+    Inside Interview, `stage_id` names the stage (D-218); without it the card stays in
+    its stage, or goes to the leftmost one. Moving between two stages keeps the status,
+    so no status rule runs: only a "stage_changed" event is written and returned.
     """
     if status not in BOARD_STATUSES or application.archived:
         raise NotOnBoard
+    if stage_id is not None:
+        stage_id = live_stage_id(session, user, stage_id)  # BadColumn otherwise
+    stage_id = _stage_for(session, user, application, status, stage_id)
     above = get_owned_application(session, user, after_id) if after_id else None
     if above is not None and above.id == application.id:
         return None  # dropped where it was
 
     old_status = application.status
-    cards = [card for card in column_of(session, user, status) if card.id != application.id]
+    old_stage = application.interview_stage_id
+    column = column_of(session, user, status, stage_id)
+    cards = [card for card in column if card.id != application.id]
     # If the card above is no longer in this column (an old screen), go to the top.
     index = cards.index(above) + 1 if above in cards else 0
 
@@ -303,25 +361,41 @@ def move(
         clear_next_step(application)  # a new status starts with its automatic next step
         if status in SENT_STATUSES:
             lock_sent_documents(session, user, application)  # D-082, D-159: one transaction
-    _place(session, user, application, status, index)
+    elif stage_id != old_stage:
+        # Another Interview stage: the status and its rules stay (D-218).
+        application.last_activity_at = utcnow()
+        stage = session.get(InterviewStage, stage_id)
+        event = _add_event(session, application, "stage_changed", message=stage.name)
+    _place(session, user, application, status, index, stage_id)
     session.add(application)
     session.commit()
     session.refresh(application)
     return event
 
 
-def _place(session: Session, user: User, application: Application, status: str, index) -> None:
+def _place(
+    session: Session,
+    user: User,
+    application: Application,
+    status: str,
+    index,
+    stage_id: int | None = None,
+) -> None:
     """Put the card at place `index` of column `status` (None: off the board, archived)
     and close the gap in the column it leaves. Both columns are numbered again, so
-    positions never repeat (D-063)."""
-    old_status = application.status
+    positions never repeat (D-063). Inside Interview the column is also a stage
+    (`_stage_for` picks it when `stage_id` is None); outside, the stage is cleared."""
+    old_column = (application.status, application.interview_stage_id)
+    stage_id = _stage_for(session, user, application, status, stage_id)
     application.status = status
+    application.interview_stage_id = stage_id
     # Cards are filtered out by id: whether a query already sees the card's new
     # values depends on autoflush.
-    if old_status != status or index is None:
-        _renumber([c for c in column_of(session, user, old_status) if c.id != application.id])
+    if old_column != (status, stage_id) or index is None:
+        old_cards = column_of(session, user, *old_column)
+        _renumber([c for c in old_cards if c.id != application.id])
     if index is not None:
-        cards = [c for c in column_of(session, user, status) if c.id != application.id]
+        cards = [c for c in column_of(session, user, status, stage_id) if c.id != application.id]
         cards.insert(min(index, len(cards)), application)
         _renumber(cards)
 
@@ -335,6 +409,7 @@ def _place(session: Session, user: User, application: Application, status: str, 
 
 NOTE_FIELDS = (
     "status",
+    "interview_stage_id",  # the Interview stage (D-218)
     "archived",
     "applied_at",
     "last_activity_at",
@@ -390,7 +465,7 @@ def _from_text(field: str, value):
         return dt.date.fromisoformat(value) if isinstance(value, str) else _bad(field)
     if field in _BOOL_FIELDS:
         return value if isinstance(value, bool) else _bad(field)
-    if field in _DOCUMENT_FIELDS:
+    if field in _DOCUMENT_FIELDS or field == "interview_stage_id":
         return value if type(value) is int and 0 < value <= MAX_ID else _bad(field)
     if field == "next_action_type":  # only known kinds: the page looks up their label
         return value if value in NEXT_ACTION_TYPES else _bad(field)
@@ -415,7 +490,8 @@ def note(session: Session, user: User, application: Application) -> dict:
     values["_sent"] = max((d.id for d in sent_documents(session, user, application)), default=0)
     index = None
     if not application.archived:
-        column = [card.id for card in column_of(session, user, application.status)]
+        here = column_of(session, user, application.status, application.interview_stage_id)
+        column = [card.id for card in here]
         index = column.index(application.id) if application.id in column else 0
     return values | {"index": index}
 
@@ -436,9 +512,9 @@ def _after(field: str, value):
 def changes(before: dict, after: dict) -> dict:
     """{field: [before, after]} for the fields an action changed (texts after the
     change only as a fingerprint). The place in the column ("index") only matters when
-    the card changed column or was archived."""
+    the card changed column (status or Interview stage) or was archived."""
     changed = {f: [before[f], _after(f, after[f])] for f in NOTE_FIELDS if before[f] != after[f]}
-    if "status" in changed or "archived" in changed:
+    if "status" in changed or "interview_stage_id" in changed or "archived" in changed:
         changed["index"] = [before["index"], None]
     return changed
 
@@ -532,10 +608,21 @@ def undo_change(
     _undo_documents(session, user, application, extra or {})
 
     status = restored.pop("status", application.status)
+    # The stage comes back through _place (it renumbers both columns). A stage deleted
+    # meanwhile is gone: then the leftmost one (D-218).
+    stage_id = restored.pop("interview_stage_id", application.interview_stage_id)
+    if status != "interview":
+        stage_id = None
+    elif stage_id is not None:
+        try:
+            stage_id = live_stage_id(session, user, stage_id)
+        except BadColumn:
+            stage_id = stage_service.first_stage(session, user).id
     for field, value in restored.items():
         setattr(application, field, value)
     if "index" in fields:
-        _place(session, user, application, status, None if application.archived else index or 0)
+        index = None if application.archived else index or 0
+        _place(session, user, application, status, index, stage_id)
     session.add(application)
     try:
         session.commit()
@@ -688,7 +775,8 @@ def before_note(session: Session, user: User, application: Application) -> dict:
     """The values an action may change, as plain text for the undo token."""
     index = None
     if not application.archived:
-        column = [card.id for card in column_of(session, user, application.status)]
+        here = column_of(session, user, application.status, application.interview_stage_id)
+        column = [card.id for card in here]
         index = column.index(application.id) if application.id in column else 0
     return {
         "status": application.status,
@@ -753,9 +841,8 @@ def undo(
             session.rollback()
             raise NothingToUndo  # edited since it was added: keep it
         session.delete(application)  # undo "add": its events go with it (cascade)
-        _renumber(
-            [c for c in column_of(session, user, application.status) if c.id != application.id]
-        )
+        column = column_of(session, user, application.status, application.interview_stage_id)
+        _renumber([c for c in column if c.id != application.id])
         session.commit()
         return None
 
@@ -1476,7 +1563,8 @@ def neighbours(
             )
         )
     else:
-        siblings = [card.id for card in column_of(session, user, application.status)]
+        here = column_of(session, user, application.status, application.interview_stage_id)
+        siblings = [card.id for card in here]
     if application.id not in siblings:
         return 1, 1, None, None
     index = siblings.index(application.id)
