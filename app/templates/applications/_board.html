@@ -34,7 +34,8 @@
             <div class="h-[22px]" aria-hidden="true"></div>
           {%- endif %}
         {%- endif %}
-        <div class="flex gap-2.5">
+        {#- flex-1: the row fills its group, so every column is as tall as the longest. -#}
+        <div class="flex flex-1 gap-2.5">
         {#- Interview's stages can be dragged by their heading (app.js, initBoard: data-stage-list). -#}
         <div class="flex flex-1 gap-2.5"{% if status == "interview" %} data-stage-list{% endif %}>
           {%- for column in group %}
