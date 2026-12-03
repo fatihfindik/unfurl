@@ -6,6 +6,7 @@ request, calls the service and turns the results into words for the templates.
 
 import datetime as dt
 import json
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -29,7 +30,7 @@ from app.schemas.learning import (
 )
 from app.schemas.profile import form_errors
 from app.security import limiter
-from app.services import clock, undo_service
+from app.services import application_service, clock, undo_service
 from app.services import learning_service as learning
 from app.services import notification_service as notifications
 from app.services.auth_service import require_user
@@ -119,6 +120,162 @@ def task_row(task, today: dt.date, goal_info: dict, spent: dict | None = None) -
     }
 
 
+# --- The calendar view of the plan (UX1-C, D-219) -----------------------------------------
+# The Plan card shows the tasks as a list (the tabs) or as a calendar (Month / Week).
+# The choices are kept in cookies, like the sidebar (D-216): the server reads them, so
+# the page opens the way it was left. Only known values are written or read.
+
+CALENDAR_VIEWS = ("month", "week")
+PREFERENCE_SECONDS = 60 * 60 * 24 * 365
+# A date in the address outside these years means "today" (a typo, or a game).
+FIRST_DAY = dt.date(2000, 1, 1)
+LAST_DAY = dt.date(2100, 12, 31)
+STEP_ICONS = {"interview": "briefcase"}  # every other next step has the flag
+DAY_CHIPS = 3  # a month cell shows this many, then "+n more"
+
+
+@dataclass(frozen=True)
+class PlanChoice:
+    view: str  # a tab of VIEW_TITLES, or "calendar"
+    cal: str  # "month" or "week"
+    day: dt.date  # the chosen day (the month or week around it is shown)
+    steps: bool  # show the jobs' next steps ("Job steps")
+
+
+def plan_choice(request: Request, today: dt.date) -> tuple[PlanChoice, dict[str, str]]:
+    """What the plan shows, from the address or else the cookies, and the cookies to
+    write for what the address chose (only checked values)."""
+    params, cookies = request.query_params, request.cookies
+    remember = {}
+    raw_view = params.get("view")
+    if raw_view is not None:
+        view = raw_view if raw_view in VIEW_TITLES or raw_view == "calendar" else "today"
+        remember["learning_plan"] = "calendar" if view == "calendar" else "list"
+    else:
+        view = "calendar" if cookies.get("learning_plan") == "calendar" else "today"
+    cal = params.get("cal")
+    if cal in CALENDAR_VIEWS:
+        remember["learning_calendar"] = cal
+    else:
+        cal = cookies.get("learning_calendar")
+        cal = cal if cal in CALENDAR_VIEWS else "month"
+    raw_steps = params.get("steps")
+    if raw_steps in ("0", "1"):
+        steps = raw_steps == "1"
+        remember["learning_steps"] = "on" if steps else "off"
+    else:
+        steps = cookies.get("learning_steps") != "off"  # on unless turned off
+    day = today
+    try:
+        asked = dt.date.fromisoformat(params.get("date") or "")
+        if FIRST_DAY <= asked <= LAST_DAY:
+            day = asked
+    except ValueError:
+        pass
+    return PlanChoice(view, cal, day, steps), remember
+
+
+def remember_choices(response: Response, remember: dict[str, str]) -> Response:
+    """Write the plan's cookies. Not secret, read by the server only for the page."""
+    for name, value in remember.items():
+        response.set_cookie(
+            name, value, max_age=PREFERENCE_SECONDS, path="/", samesite="lax", httponly=True
+        )
+    return response
+
+
+def calendar_context(
+    session: Session,
+    user: User,
+    tasks: list[LearningTask],
+    goal_info: dict,
+    spent: dict,
+    today: dt.date,
+    choice: PlanChoice,
+    goal_query: str,
+) -> dict:
+    """The Month or Week grid with the tasks (and the jobs' next steps) on each day, and
+    the chosen day's tasks below it, as full rows."""
+    day = choice.day
+    if choice.cal == "month":
+        first = day.replace(day=1)
+        last = (first + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+        start, end = learning.week_of(first)[0], learning.week_of(last)[1]
+        title = first.strftime("%B %Y")
+        before, after = (first - dt.timedelta(days=1)).replace(day=1), last + dt.timedelta(days=1)
+    else:
+        start, end = learning.week_of(day)
+        first, last = start, end
+        title = f"{start.strftime('%-d %b')} – {end.strftime('%-d %b %Y')}"
+        before, after = day - dt.timedelta(days=7), day + dt.timedelta(days=7)
+
+    def url(on: dt.date = day, cal: str = choice.cal, steps: bool = choice.steps) -> str:
+        on = min(max(on, FIRST_DAY), LAST_DAY)
+        choices = f"cal={cal}&date={on.isoformat()}&steps={int(steps)}"
+        return f"/learning?view=calendar&{choices}{goal_query}"
+
+    days = learning.calendar_days(tasks, start, end)
+    steps_by_day: dict[dt.date, list] = {}
+    if choice.steps:
+        for item in application_service.steps_between(session, user, start, end, clock.now()):
+            steps_by_day.setdefault(item.day, []).append(
+                {
+                    "company": item.application.company,
+                    "label": item.step.label,
+                    "time": item.time,
+                    "icon": STEP_ICONS.get(item.step.type, "flag"),
+                    "url": f"/applications/{item.application.id}",
+                }
+            )
+    cells = []
+    for on, day_tasks in days.items():
+        chips = [{"kind": "step", **step} for step in steps_by_day.get(on, [])]
+        chips += [
+            {
+                "kind": "task",
+                "id": task.id,
+                "title": task.title,
+                "done": task.done,
+                "color": goal_info.get(task.goal_id, {"color": 0})["color"],
+            }
+            for task in day_tasks
+        ]
+        cells.append(
+            {
+                "iso": on.isoformat(),
+                "number": on.day,
+                "weekday": on.strftime("%a"),
+                "short": on.strftime("%-d %b"),
+                "label": on.strftime("%A, %-d %B"),
+                "in_range": first <= on <= last,
+                "today": on == today,
+                "selected": on == day,
+                "chips": chips,
+                "url": url(on),
+            }
+        )
+    panel_tasks = days.get(day, [])
+    return {
+        "calendar": {
+            "cal": choice.cal,
+            "title": title,
+            "weeks": [cells[i : i + 7] for i in range(0, len(cells), 7)],
+            "day_chips": DAY_CHIPS,
+            "prev_url": url(before),
+            "next_url": url(after),
+            "today_url": url(today),
+            "month_url": url(cal="month"),
+            "week_url": url(cal="week"),
+            "steps": choice.steps,
+            "steps_url": url(steps=not choice.steps),
+            "day_title": day.strftime("%A, %-d %B"),
+            "day_steps": steps_by_day.get(day, []),
+            "day_rows": [task_row(task, today, goal_info, spent) for task in panel_tasks],
+            "url": url(),
+        }
+    }
+
+
 def chosen_goal(goals: list[LearningGoal], raw: str) -> int | None:
     """The goal filter (D-188): a goal id of this user, else None ("All goals").
     Anything else (text, a huge number, someone else's id) simply means no filter;
@@ -132,7 +289,13 @@ def chosen_goal(goals: list[LearningGoal], raw: str) -> int | None:
     return number if number in {goal.id for goal in goals} else None
 
 
-def page_context(session: Session, user: User, view: str, goal: str = "") -> dict:
+def page_context(
+    session: Session,
+    user: User,
+    view: str,
+    goal: str = "",
+    choice: PlanChoice | None = None,
+) -> dict:
     """Everything the page shows. The tasks are read once and split in Python."""
     today = clock.today()
     prefs = learning.preferences(session, user)
@@ -185,11 +348,12 @@ def page_context(session: Session, user: User, view: str, goal: str = "") -> dic
         "catchup": plan.catchup_count,
         "done": plan.done_count,
     }
-    return {
-        "view": plan.view,
+    goal_query = f"&goal={goal_filter}" if goal_filter else ""
+    context = {
+        "view": "calendar" if view == "calendar" else plan.view,
         "goal_filter": goal_filter,
         # Added to every link of the region, so a tab or a reload keeps the filter.
-        "goal_query": f"&goal={goal_filter}" if goal_filter else "",
+        "goal_query": goal_query,
         "goal_options": [(goal.id, goal.title) for goal in goals],
         "views": [
             (key, f"{title} ({counts[key]})" if key in counts else title)
@@ -225,18 +389,30 @@ def page_context(session: Session, user: User, view: str, goal: str = "") -> dic
         "rest_days": prefs.rest_days,  # the rest days modal (D-090)
         "next_reminder": notifications.next_reminder(session, user, clock.now()),  # D-115
     }
+    # The region asks for itself again after a change: with the same tab, or the same
+    # calendar and day.
+    context["region_url"] = f"/learning?view={context['view']}{goal_query}"
+    if view == "calendar":
+        choice = choice or PlanChoice("calendar", "month", today, True)
+        context |= calendar_context(
+            session, user, plan_tasks, goal_info, spent, today, choice, goal_query
+        )
+        context["region_url"] = context["calendar"]["url"]
+    return context
 
 
 @router.get("/learning", response_class=HTMLResponse)
-def learning_page(
-    request: Request, session: DbSession, user: RequiredUser, view: str = "today", goal: str = ""
-):
-    context = page_context(session, user, view, goal)
+def learning_page(request: Request, session: DbSession, user: RequiredUser, goal: str = ""):
+    """The page, or only its region for htmx (a tab, the calendar, a reload after a
+    change). The address chooses the plan's view; without one, the cookies do (D-219)."""
+    choice, remember = plan_choice(request, clock.today())
+    context = page_context(session, user, choice.view, goal, choice)
     if is_htmx(request):
-        # A tab was picked, or the page asks again after a change: only the region.
-        return templates.TemplateResponse(request, "learning/_region.html", context)
-    extra = goal_form_context() | {"day_choices": DAY_CHOICES}
-    return templates.TemplateResponse(request, "learning/index.html", context | extra)
+        response = templates.TemplateResponse(request, "learning/_region.html", context)
+    else:
+        extra = goal_form_context() | {"day_choices": DAY_CHOICES}
+        response = templates.TemplateResponse(request, "learning/index.html", context | extra)
+    return remember_choices(response, remember)
 
 
 def page_events(*, toast: str, undo_url: str = "", undo_token: str = "", **more) -> dict:

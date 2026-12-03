@@ -7,7 +7,6 @@
 {% from "components/icons.html" import icon %}
 {% from "components/forms.html" import add_classes %}
 {% from "learning/_parts.html" import goal_dot, task_item, done_item %}
-{%- set region_url = "/learning?view=" ~ view ~ goal_query %}
 <div id="learning-region" class="flex flex-col gap-6" hx-history="false"
      hx-get="{{ region_url }}" hx-trigger="learning-changed from:body" hx-swap="outerHTML">
 
@@ -64,6 +63,16 @@
     <section aria-labelledby="plan-title" class="flex min-w-0 flex-[3_1_560px] flex-col gap-3.5 rounded-xl border border-border bg-surface p-5">
       <div class="flex items-center justify-between gap-3">
           <h2 id="plan-title" class="m-0 text-base font-bold">Plan</h2>
+          <span class="flex-1"></span>
+          {#- List or calendar (UX1-C, D-219); the choice is kept (cookie). -#}
+          <nav aria-label="Plan layout" class="flex gap-0.5 rounded-[10px] bg-muted p-[3px]">
+            {%- for key, label, glyph, url in [("list", "List", "list", "/learning?view=today" ~ goal_query), ("calendar", "Calendar", "calendar", "/learning?view=calendar" ~ goal_query)] %}
+              {%- set here = (view == "calendar") == (key == "calendar") %}
+              <a href="{{ url }}" hx-get="{{ url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true"
+                 data-tooltip="{{ label }}"{% if here %} aria-current="page"{% endif %}
+                 class="inline-flex size-8 items-center justify-center rounded-[7px] text-text-3 no-underline hover:text-text aria-[current=page]:bg-surface aria-[current=page]:text-text aria-[current=page]:shadow-sm">{{ icon(glyph) }}<span class="sr-only">{{ label }}</span></a>
+            {%- endfor %}
+          </nav>
           {%- if goal_cards %}
             {#- At the top, not under a long list (D-187). -#}
             {#- With a goal filter the new task gets that goal (D-188). -#}
@@ -78,7 +87,7 @@
               out an empty goal, so "All goals" keeps the address short. -#}
           <select id="learning-goal-filter" name="goal" aria-label="Filter by goal"
                   hx-get="/learning" hx-trigger="change" hx-target="#learning-region" hx-swap="outerHTML"
-                  hx-push-url="true" hx-vals='{{ {"view": view} | tojson }}'
+                  hx-push-url="true" hx-vals='{{ ({"view": view, "cal": calendar.cal} if calendar else {"view": view}) | tojson }}'
                   class="h-9 max-w-[220px] rounded-lg border border-border-strong bg-surface pl-2.5 text-[13px] font-semibold text-text">
             <option value="">All goals</option>
             {%- for id, title in goal_options %}
@@ -86,6 +95,31 @@
             {%- endfor %}
           </select>
         {%- endif %}
+        {%- if calendar %}
+          {#- The calendar's own controls instead of the tabs. -#}
+          <span class="flex items-center gap-0.5">
+            <a href="{{ calendar.prev_url }}" hx-get="{{ calendar.prev_url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true"
+               data-tooltip="{{ 'Previous month' if calendar.cal == 'month' else 'Previous week' }}"
+               class="inline-flex size-8 items-center justify-center rounded-lg text-lg text-text-2 no-underline hover:bg-muted">‹<span class="sr-only">{{ 'Previous month' if calendar.cal == 'month' else 'Previous week' }}</span></a>
+            <strong class="min-w-[9.5rem] text-center text-sm">{{ calendar.title }}</strong>
+            <a href="{{ calendar.next_url }}" hx-get="{{ calendar.next_url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true"
+               data-tooltip="{{ 'Next month' if calendar.cal == 'month' else 'Next week' }}"
+               class="inline-flex size-8 items-center justify-center rounded-lg text-lg text-text-2 no-underline hover:bg-muted">›<span class="sr-only">{{ 'Next month' if calendar.cal == 'month' else 'Next week' }}</span></a>
+          </span>
+          <a href="{{ calendar.today_url }}" hx-get="{{ calendar.today_url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true"
+             class="inline-flex h-8 items-center rounded-lg border border-border-strong bg-surface px-2.5 text-[13px] font-semibold text-text no-underline hover:bg-muted">Today</a>
+          <span class="flex-1"></span>
+          <a href="{{ calendar.steps_url }}" hx-get="{{ calendar.steps_url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true"
+             aria-pressed="{{ 'true' if calendar.steps else 'false' }}" data-tooltip="Interviews and next steps of your applications"
+             class="inline-flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-xs font-semibold text-text-2 no-underline hover:border-border-strong aria-[pressed=false]:opacity-50">{{ icon("briefcase") }}Job steps</a>
+          <nav aria-label="Calendar view" class="flex gap-0.5 rounded-[10px] bg-muted p-[3px]">
+            {%- for key, title, url in [("week", "Week", calendar.week_url), ("month", "Month", calendar.month_url)] %}
+              <a href="{{ url }}" hx-get="{{ url }}" hx-target="#learning-region" hx-swap="outerHTML" hx-push-url="true"
+                 {% if key == calendar.cal %}aria-current="page"{% endif %}
+                 class="rounded-[7px] px-3 py-1.5 text-[13px] font-semibold text-text-3 no-underline hover:text-text aria-[current=page]:bg-surface aria-[current=page]:text-text aria-[current=page]:shadow-sm">{{ title }}</a>
+            {%- endfor %}
+          </nav>
+        {%- else %}
         <nav aria-label="Plan view" class="flex flex-wrap gap-0.5 rounded-[10px] bg-muted p-[3px]">
           {%- for key, title in views %}
             {%- set url = "/learning?view=" ~ key ~ goal_query %}
@@ -94,14 +128,19 @@
                class="rounded-[7px] px-3 py-1.5 text-[13px] font-semibold text-text-3 no-underline hover:text-text aria-[current=page]:bg-surface aria-[current=page]:text-text aria-[current=page]:shadow-sm">{{ title }}</a>
           {%- endfor %}
         </nav>
+        {%- endif %}
         </div>
 
-      {%- if view == "catchup" and groups[0].rows %}
+      {%- if calendar %}
+        {% include "learning/_calendar.html" %}
+      {%- elif view == "catchup" and groups[0].rows %}
         <p class="m-0 rounded-lg bg-amber-bg px-3 py-2.5 text-[13px] leading-normal text-amber-text">These are overdue. No stress, you can reschedule them.</p>
       {%- endif %}
 
       {%- set row_count = groups | map(attribute="rows") | map("length") | sum %}
-      {%- if row_count %}
+      {%- if calendar %}
+        {#- The calendar above has the tasks. -#}
+      {%- elif row_count %}
         <ul class="m-0 flex list-none flex-col p-0">
           {%- for group in groups %}
             {%- if group.label %}

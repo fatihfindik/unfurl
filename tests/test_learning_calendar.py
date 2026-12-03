@@ -2,6 +2,7 @@
 (interviews, follow-ups…) on the days they fall."""
 
 import datetime as dt
+import re
 
 import pytest
 
@@ -168,3 +169,156 @@ def test_a_passed_interview_shows_the_thank_you_note_instead(session, user, now)
     steps = apps.steps_between(session, user, MONDAY, SUNDAY, now)
 
     assert [(s.day, s.time, s.step.type) for s in steps] == [(TODAY, None, "thank_you")]
+
+
+# --- The page (step 2) ------------------------------------------------------------------------
+
+
+def calendar(client, **params):
+    query = "&".join(f"{key}={value}" for key, value in params.items())
+    return client.get(f"/learning?view=calendar&{query}")
+
+
+def cookie(response, name) -> str | None:
+    found = re.search(rf"{name}=([^;]*)", "; ".join(response.headers.get_list("set-cookie")))
+    return found.group(1) if found else None
+
+
+def test_the_plan_card_offers_list_and_calendar(auth_client, session, user):
+    goal(session, user)
+
+    html = auth_client.get("/learning").text
+
+    assert 'data-tooltip="List"' in html and 'data-tooltip="Calendar"' in html
+    assert "data-calendar" not in html  # the list is the default
+
+
+def test_month_view_draws_the_month_and_remembers_it(auth_client, session, user):
+    sql = goal(session, user)
+    task(session, user, sql, "Window functions", TODAY)
+
+    response = calendar(auth_client, cal="month", date="2026-12-03")
+
+    html = response.text
+    assert "December 2026" in html
+    # Monday 30 Nov to Sunday 3 Jan: five weeks of cells.
+    assert html.count('role="gridcell"') == 35
+    assert 'data-day="2026-11-30"' in html and 'data-day="2027-01-03"' in html
+    assert "Window functions" in html
+    assert "Thursday, 3 December" in html  # the chosen day's panel
+    assert cookie(response, "learning_plan") == "calendar"
+    assert cookie(response, "learning_calendar") == "month"
+
+
+def test_week_view_shows_monday_to_sunday(auth_client, session, user):
+    sql = goal(session, user)
+    task(session, user, sql, "CTEs", SUNDAY)
+    task(session, user, sql, "Monday after", SUNDAY + dt.timedelta(days=1))
+
+    html = calendar(auth_client, cal="week", date="2026-12-03").text
+
+    assert "30 Nov – 6 Dec 2026" in html
+    assert html.count('<section data-day="') == 7
+    assert "CTEs" in html and "Monday after" not in html
+
+
+def test_the_cookies_open_the_calendar_next_time(auth_client, session, user):
+    goal(session, user)
+    auth_client.cookies.set("learning_plan", "calendar")
+    auth_client.cookies.set("learning_calendar", "week")
+
+    html = auth_client.get("/learning").text
+
+    assert "data-calendar" in html
+    assert html.count('<section data-day="') == 7
+
+
+def test_the_list_tab_switches_back_and_is_remembered(auth_client, session, user):
+    goal(session, user)
+
+    response = auth_client.get("/learning?view=today")
+
+    assert cookie(response, "learning_plan") == "list"
+    assert "data-calendar" not in response.text
+
+
+@pytest.mark.parametrize("value", ["CALENDAR", "", '"><script>x</script>'])
+def test_odd_cookie_values_mean_the_defaults(auth_client, session, user, value):
+    goal(session, user)
+    auth_client.cookies.set("learning_plan", value)
+    auth_client.cookies.set("learning_calendar", value)
+
+    html = auth_client.get("/learning").text
+
+    assert "data-calendar" not in html and "<script>x</script>" not in html
+
+
+@pytest.mark.parametrize("value", ["yesterday", "1999-12-31", "2101-01-01", "2026-02-30"])
+def test_an_odd_date_means_today(auth_client, session, user, value):
+    goal(session, user)
+
+    response = calendar(auth_client, cal="week", date=value)
+
+    assert response.status_code == 200
+    today = clock.today()
+    assert f'data-day="{today.isoformat()}"' in response.text
+
+
+def test_odd_params_write_no_cookie(auth_client, session, user):
+    goal(session, user)
+
+    response = auth_client.get("/learning?view=calendar&cal=year&steps=maybe")
+
+    assert cookie(response, "learning_calendar") is None
+    assert cookie(response, "learning_steps") is None
+
+
+def test_the_goal_filter_narrows_the_calendar(auth_client, session, user):
+    sql = goal(session, user, "SQL")
+    ml = goal(session, user, "ML")
+    task(session, user, sql, "Joins", TODAY)
+    task(session, user, ml, "Backprop", TODAY)
+
+    html = calendar(auth_client, cal="week", date="2026-12-03", goal=sql.id).text
+
+    assert "Joins" in html and "Backprop" not in html
+
+
+def test_job_steps_show_and_hide(auth_client, session, user):
+    goal(session, user)
+    at = clock.to_utc(dt.date(2026, 12, 4), dt.time(14, 0))
+    job(session, user, "Adyen", status="interview", interview_at=at)
+
+    shown = calendar(auth_client, cal="week", date="2026-12-04", steps=1)
+    hidden = calendar(auth_client, cal="week", date="2026-12-04", steps=0)
+
+    assert "Adyen · Interview" in shown.text and "14:00" in shown.text
+    assert "Adyen" not in hidden.text
+    assert cookie(hidden, "learning_steps") == "off"
+
+
+def test_the_day_panel_has_full_task_rows(auth_client, session, user):
+    sql = goal(session, user)
+    added = task(session, user, sql, "Window functions", TODAY)
+
+    html = calendar(auth_client, cal="month", date="2026-12-03").text
+
+    assert f'hx-post="/learning/tasks/{added.id}/reschedule"' in html
+    assert f'data-dialog-url="/learning/tasks/{added.id}/edit"' in html
+
+
+def test_task_titles_are_escaped_in_the_calendar(auth_client, session, user):
+    sql = goal(session, user)
+    task(session, user, sql, "<b>bold</b>", TODAY)
+
+    html = calendar(auth_client, cal="week", date="2026-12-03").text
+
+    assert "<b>bold</b>" not in html and "&lt;b&gt;bold&lt;/b&gt;" in html
+
+
+def test_the_region_reloads_the_same_calendar(auth_client, session, user):
+    goal(session, user)
+
+    html = calendar(auth_client, cal="week", date="2026-12-03", steps=1).text
+
+    assert 'hx-get="/learning?view=calendar&amp;cal=week&amp;date=2026-12-03&amp;steps=1"' in html
