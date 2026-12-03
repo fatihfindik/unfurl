@@ -857,3 +857,10 @@
 - SQLAlchemy autoflush: after changing an object, the next query may already see the change. Read both lists first, then change, or a moved card is counted twice (a test caught it).
 - A data migration should use `sa.table()` / `sa.select()` instead of raw SQL, so reserved words like `user` are quoted for Postgres too, and it gets its own upgrade/downgrade test with real rows.
 - An independent test pass (test-writer) found what my own tests missed: names of only control characters (NUL would be a 500 on Postgres) and a form without a double-submit guard.
+
+## UX1-C — Calendar view in the Learning plan (2026-12-03, log written by Claude)
+
+- A calendar can be plain links: every day, arrow and button is an `<a>` that htmx loads into the region. It works with the keyboard and the back button, and drag and drop is only a shortcut for the menu's Reschedule.
+- Time zones in tests: "now" decides what a next step is. An interview earlier today than "now" has passed, so it shows as a thank-you note; tests run in Europe/Vienna and in UTC to catch such slips.
+- Reuse beats a second path: the drop sends the same request as the Reschedule form, so the date rules, the toast and the new Undo live in one place.
+- Every Undo kind gets its own signed salt and checks "still as I left it" (same date, not done, not deleted) before writing, so an old token can never overwrite a newer change.
