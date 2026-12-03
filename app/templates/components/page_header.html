@@ -9,8 +9,7 @@
     {% call page_header("Applications") %}<button …>Add job</button>{% endcall %}
 -#}
 {#- The bar is full width; its content has the same width as the page below it
-    (page_width), so title and content line up. wide=True for editors (1600px),
-    otherwise 1240px as in the prototype. Left-aligned (Fatih, 2026-11-15). -#}
+    (page_width), so title and content line up. -#}
 {% macro page_header(title, subtitle=None, back_url=None, back_label=None, wide=False) %}
   <header class="border-b border-border bg-surface px-4 py-[18px] md:px-8">
     <div class="flex w-full flex-wrap items-center justify-between gap-4 {{ page_width(wide) }}">
@@ -31,8 +30,11 @@
   </header>
 {% endmacro %}
 
-{#- Classes for a page's content area: at most 1240px wide (1600px for editors);
-    wide="full" for a page as wide as the window (the board). -#}
+{#- Classes for a page's content area. Every page is as wide as the window (D-220):
+    on a big screen a 1240px page left half of it empty (Fatih). Forms and legal
+    texts keep their own narrow width (Settings 720px). This stays the one place for
+    a page width: a limit, or room for a right-hand column later, starts here.
+    `wide` is kept for the callers (editors: True, board: "full"); it changes nothing
+    now. -#}
 {% macro page_width(wide=False) -%}
-  {{ "" if wide == "full" else ("max-w-[1600px]" if wide else "max-w-[1240px]") }}
 {%- endmacro %}
