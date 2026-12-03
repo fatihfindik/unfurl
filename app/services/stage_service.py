@@ -80,6 +80,17 @@ def get_owned(session: Session, user: User, stage_id) -> InterviewStage:
     return stage
 
 
+def name_of(session: Session, user_id: int, stage_id: int | None) -> str | None:
+    """The name of one of the user's stages (also a deleted one), or None."""
+    if stage_id is None:
+        return None
+    return session.exec(
+        select(InterviewStage.name).where(
+            InterviewStage.id == stage_id, InterviewStage.user_id == user_id
+        )
+    ).first()
+
+
 # --- The default stage --------------------------------------------------------------------
 
 

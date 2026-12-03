@@ -19,7 +19,6 @@ from app.models import (
     CoverLetter,
     CVDocument,
     ExternalDocument,
-    InterviewStage,
     User,
 )
 from app.models.application import BOARD_STATUSES, MAX_DESCRIPTION
@@ -120,10 +119,10 @@ TOO_MANY_APPLICATIONS = (
 
 def column_title(session: Session, application: Application) -> str:
     """The name of the card's column: its status, or inside Interview its stage (D-218)."""
-    if application.status == "interview" and application.interview_stage_id:
-        stage = session.get(InterviewStage, application.interview_stage_id)
-        if stage is not None:
-            return stage.name
+    if application.status == "interview":
+        name = stage_service.name_of(session, application.user_id, application.interview_stage_id)
+        if name:
+            return name
     return STATUS_TITLES[application.status]
 
 
@@ -190,6 +189,12 @@ def attention_items(session: Session, user: User) -> list[dict]:
     ]
 
 
+def stage_names(session: Session, user: User) -> dict[int, str]:
+    """{stage id: name} when the user has more than one Interview stage, else empty."""
+    stages = stage_service.stages(session, user)
+    return {stage.id: stage.name for stage in stages} if len(stages) > 1 else {}
+
+
 def list_context(session: Session, user: User, query: BoardQuery) -> dict:
     """One page of the list view. A page number past the end shows the last page."""
     jobs = application_service.listing(session, user, query.sort, query.filters)
@@ -199,6 +204,8 @@ def list_context(session: Session, user: User, query: BoardQuery) -> dict:
     rows = jobs[first : first + PAGE_SIZE]
     return {
         "rows": rows,
+        # With more than one Interview stage the status says which (D-218).
+        "stage_names": stage_names(session, user),
         "total": len(jobs),
         "first_row": first + 1 if rows else 0,
         "last_row": first + len(rows),
@@ -525,9 +532,29 @@ def detail_context(session: Session, user: User, application) -> dict:
             "after_url": f"/applications/{after_id}" if after_id else "",
             **timeline_context(events, source_name),
             "interview_type_names": next_step_service.INTERVIEW_TYPE_NAMES,
-            "status_choices": [*STATUS_TITLES.items(), ("archived", "Archived")],
+            **status_picker(session, user, application),
         }
     )
+
+
+def status_picker(session: Session, user: User, application) -> dict:
+    """The detail page's status choices (D-076): the statuses, inside Interview one
+    choice per stage when there is more than one ("Interview · HR interview", D-218),
+    and Archived. The value of a stage is its column name ("interview-12")."""
+    stages = stage_service.stages(session, user)
+    several = len(stages) > 1  # with one stage the picker looks as before
+    choices = []
+    for status, title in STATUS_TITLES.items():
+        if status == "interview" and several:
+            choices += [(f"interview-{s.id}", f"Interview · {s.name}") for s in stages]
+        else:
+            choices.append((status, title))
+    current = application.status
+    if application.archived:
+        current = "archived"
+    elif current == "interview" and several:
+        current = f"interview-{application.interview_stage_id}"
+    return {"status_choices": [*choices, ("archived", "Archived")], "status_current": current}
 
 
 def first_tab(application) -> str:
@@ -865,17 +892,23 @@ def application_status(
     """The status picker on the detail page (D-076): works with the keyboard, unlike
     dragging (D-069). Toast with Undo; the page reloads its parts (application-changed)."""
     application = application_service.get_owned_application(session, user, application_id)
-    status = str(data.get("status", ""))
-    if status not in PICKER_STATUSES:
+    value = str(data.get("status", ""))
+    # A status, "archived", or an Interview stage as "interview-<id>" (D-218).
+    column = ("archived", None) if value == "archived" else application_service.parse_column(value)
+    if column is None or column[0] not in PICKER_STATUSES:
         raise HTTPException(status_code=422)
+    status, stage_id = column
     before = application_service.note(session, user, application)
-    events = application_service.set_status(session, user, application, status)
+    try:
+        events = application_service.set_status(session, user, application, status, stage_id)
+    except application_service.BadColumn:
+        raise HTTPException(status_code=422) from None
     if not events:  # it already had that status (another tab)
         return Response(status_code=204, headers={"HX-Trigger": "application-changed"})
     if status == "archived":
         toast = f"{application.company} archived."
     else:
-        toast = f"{application.company} moved to {STATUS_TITLES[status]}."
+        toast = f"{application.company} moved to {column_title(session, application)}."
     # Interview: the modal asks for the date next; the status is already changed, so
     # "Skip" leaves it as it is (SPEC M4b acceptance, D-076).
     more = {"open-interview": application.id} if status == "interview" else {}

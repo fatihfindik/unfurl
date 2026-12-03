@@ -411,8 +411,8 @@ def move(
     elif stage_id != old_stage:
         # Another Interview stage: the status and its rules stay (D-218).
         application.last_activity_at = utcnow()
-        stage = session.get(InterviewStage, stage_id)
-        event = _add_event(session, application, "stage_changed", message=stage.name)
+        name = stage_service.name_of(session, user.id, stage_id)
+        event = _add_event(session, application, "stage_changed", message=name)
     _place(session, user, application, status, index, stage_id)
     session.add(application)
     session.commit()
@@ -1537,10 +1537,15 @@ def add_note(session: Session, user: User, application: Application, text: str) 
 
 
 def set_status(
-    session: Session, user: User, application: Application, status: str
+    session: Session,
+    user: User,
+    application: Application,
+    status: str,
+    stage_id: int | None = None,
 ) -> list[ApplicationEvent]:
     """The status picker on the detail page (D-076): a board status, or "archived".
-    From the archive the job is restored first. Returns the events written."""
+    From the archive the job is restored first. Inside Interview `stage_id` may name
+    the stage (D-218). Returns the events written."""
     if status != "archived" and status not in BOARD_STATUSES:
         raise NotOnBoard
     if status == "archived":
@@ -1548,8 +1553,9 @@ def set_status(
     events = []
     if application.archived:
         events.append(restore(session, user, application))
-    if status != application.status:
-        events.append(move(session, user, application, status))
+    other_stage = stage_id is not None and stage_id != application.interview_stage_id
+    if status != application.status or (status == "interview" and other_stage):
+        events.append(move(session, user, application, status, stage_id=stage_id))
     return events
 
 

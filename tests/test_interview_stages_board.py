@@ -408,3 +408,77 @@ def test_another_users_stage_is_404(auth_client, session, user):
         assert send(auth_client, "POST", url, **data).status_code == 404
     session.refresh(theirs)
     assert theirs.name == "Their round" and theirs.deleted_at is None
+
+
+# --- List view, detail picker and MCP (step 5) -------------------------------------------
+
+
+def test_the_list_names_the_stage_when_there_are_several(auth_client, session, user, stages):
+    _, technical = stages
+    job(session, user, "Acme", status="interview", stage_id=technical.id)
+
+    html = auth_client.get("/?view=list").text
+
+    assert "Interview · Technical interview" in html
+
+
+def test_the_list_says_only_interview_with_one_stage(auth_client, session, user):
+    job(session, user, "Acme", status="interview")
+
+    html = auth_client.get("/?view=list").text
+
+    assert "Interview ·" not in html and ">Interview</span>" in html
+
+
+def test_the_detail_picker_lists_the_stages(auth_client, session, user, stages):
+    first, technical = stages
+    card = job(session, user, "Acme", status="interview", stage_id=technical.id)
+
+    html = auth_client.get(f"/applications/{card.id}").text
+
+    assert f'<option value="interview-{first.id}">Interview · Interview</option>' in html
+    assert (
+        f'<option value="interview-{technical.id}" selected>Interview · Technical interview' in html
+    )
+    assert '<option value="archived">Archived</option>' in html
+
+
+def test_the_detail_picker_moves_to_a_stage(auth_client, session, user, stages):
+    first, technical = stages
+    card = job(session, user, "Acme", status="interview")
+
+    response = send(
+        auth_client, "POST", f"/applications/{card.id}/status", status=f"interview-{technical.id}"
+    )
+
+    assert trigger(response)["toast"]["message"] == "Acme moved to Technical interview."
+    session.refresh(card)
+    assert card.interview_stage_id == technical.id
+
+
+def test_the_detail_picker_refuses_a_foreign_or_odd_stage(auth_client, session, user, stages):
+    other = create_user(session, email="other@example.com", password="y" * 12, full_name="O")
+    theirs = stage_service.stages(session, other)[0]
+    card = job(session, user, "Acme")
+
+    for bad in (f"interview-{theirs.id}", "interview-abc", "withdrawn"):
+        response = send(auth_client, "POST", f"/applications/{card.id}/status", status=bad)
+        assert response.status_code == 422, bad
+    session.refresh(card)
+    assert card.status == "saved"
+
+
+def test_mcp_names_the_stage(session, user, stages):
+    from app import mcp_server
+
+    _, technical = stages
+    card = job(session, user, "Acme", status="interview", stage_id=technical.id)
+    saved = job(session, user, "Beta")
+
+    assert mcp_server.get_application(session, user, card.id)["interview_stage"] == (
+        "Technical interview"
+    )
+    listed = mcp_server.list_applications(session, user)["applications"]
+    by_id = {row["id"]: row for row in listed}
+    assert by_id[card.id]["interview_stage"] == "Technical interview"
+    assert by_id[saved.id]["interview_stage"] is None
