@@ -14,6 +14,7 @@ another stage first. Old deleted rows are removed on the next delete (`_purge`).
 """
 
 import datetime as dt
+import re
 
 from fastapi import HTTPException
 from sqlmodel import Session, col, select
@@ -26,6 +27,10 @@ MAX_ID = 2**31 - 1  # a database id (Postgres integer)
 # How long a deleted stage is kept for Undo; the Undo token lives 60 seconds
 # (undo_service.UNDO_SECONDS), so this is plenty (like trash_service.KEEP).
 KEEP_DELETED = dt.timedelta(minutes=10)
+
+
+# Control characters (e.g. NUL, which Postgres refuses in text) never belong in a name.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 class StageProblem(Exception):
@@ -56,10 +61,11 @@ def stages(session: Session, user: User) -> list[InterviewStage]:
 
 def get_owned(session: Session, user: User, stage_id) -> InterviewStage:
     """A live stage of this user, or 404 (also for another user's stage or a bad id)."""
-    try:
-        number = int(stage_id)
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=404) from None
+    text = str(stage_id)
+    # Only 0-9: int() would also read "١" (an Arabic one) or " 1" as 1.
+    if not (text.isascii() and text.isdigit()):
+        raise HTTPException(status_code=404)
+    number = int(text)
     if not 0 < number <= MAX_ID:
         raise HTTPException(status_code=404)
     stage = session.exec(
@@ -104,7 +110,7 @@ def _clean_name(session: Session, user: User, name: str, except_id: int | None =
     # Imported here: application_service imports this module (first_stage).
     from app.services.application_service import search_key
 
-    name = " ".join((name or "").split())
+    name = " ".join(_CONTROL.sub(" ", name or "").split())
     if not name:
         raise StageProblem("Enter a name.")
     if len(name) > MAX_STAGE_NAME:
@@ -159,7 +165,7 @@ def reorder(session: Session, user: User, ids: list[int]) -> None:
 # --- Deleting, with Undo ------------------------------------------------------------------
 
 
-def _cards(session: Session, user: User, stage_id: int) -> list[Application]:
+def cards_in(session: Session, user: User, stage_id: int) -> list[Application]:
     """Every card in a stage, archived ones too, in board order (archived last)."""
     return list(
         session.exec(
@@ -198,8 +204,8 @@ def delete(
     old_place = live.index(stage)
     # Read both columns before changing anything: afterwards (autoflush) the target's
     # query would already see the moved cards and count them twice.
-    moving = _cards(session, user, stage.id)
-    staying = _cards(session, user, target.id)
+    moving = cards_in(session, user, stage.id)
+    staying = cards_in(session, user, target.id)
     for card in moving:
         card.interview_stage_id = target.id
     _renumber_cards(staying + moving)  # the target's own cards first, then these
@@ -244,7 +250,7 @@ def undo_delete(
 
     wanted = set(card_ids)
     left, back = [], []
-    for card in _cards(session, user, target_id):
+    for card in cards_in(session, user, target_id):
         (back if card.id in wanted else left).append(card)
     for card in back:
         card.interview_stage_id = stage.id

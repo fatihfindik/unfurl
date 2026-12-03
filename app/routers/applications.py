@@ -23,6 +23,7 @@ from app.models import (
     User,
 )
 from app.models.application import BOARD_STATUSES, MAX_DESCRIPTION
+from app.models.interview_stage import MAX_STAGE_NAME, MAX_STAGES
 from app.schemas.application import (
     ADD_JOB_STATUSES,
     AddJobForm,
@@ -47,6 +48,7 @@ from app.services import (
     pdf_service,
     practice_service,
     review_service,
+    stage_service,
     undo_service,
 )
 from app.services.auth_service import require_user
@@ -153,6 +155,7 @@ def board_context(session: Session, user: User, query: BoardQuery) -> dict:
             {
                 "key": column.key,
                 "status": column.status,
+                "stage_id": column.stage.id if column.stage else None,
                 # An Interview stage has its own name (D-218).
                 "title": column.stage.name if column.stage else STATUS_TITLES[column.status],
                 "count": len(column.cards),  # with the filters: what the column holds
@@ -162,7 +165,12 @@ def board_context(session: Session, user: User, query: BoardQuery) -> dict:
             }
         )
     stage_count = sum(1 for column in columns if column.get("status") == "interview")
-    return context | {"columns": columns, "stage_count": stage_count}
+    return context | {
+        "columns": columns,
+        "stage_count": stage_count,
+        "max_stages": MAX_STAGES,
+        "max_stage_name": MAX_STAGE_NAME,
+    }
 
 
 ATTENTION_SHOWN = 3  # the most urgent ones; the rest under "Show all (n)" (SPEC §6.3)
@@ -875,6 +883,153 @@ def application_status(
         status_code=204,
         headers=undo_events(session, user, application, events, before, toast, **more),
     )
+
+
+# --- Interview stages (UX1-B, D-218) ------------------------------------------------------
+# The user's columns inside Interview: add (the "+" column), rename and delete (the
+# stage's ⋯ menu), reorder (drag the heading). Every answer reloads the board.
+
+STAGE_UNDO_URL = "/applications/stages/undo"
+# The Undo token lists the moved cards; past this many it would be too long, so a
+# delete of a stage this full has no Undo (never in practice: 2,000 jobs at most).
+STAGE_UNDO_MAX_CARDS = 300
+
+
+def stage_form(request: Request, value: str = "", error: str | None = None) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "applications/_stage_form.html",
+        {"value": value, "error": error, "max_name": MAX_STAGE_NAME},
+    )
+
+
+@router.post("/applications/stages", response_class=HTMLResponse)
+@limiter.limit("60/minute")
+def stage_create(request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm):
+    """The "Add an interview stage" form (htmx). Errors come back as the form (200); a
+    new stage answers with an empty form, a toast and a reloaded board."""
+    name = str(data.get("name", ""))[:200]  # longer is refused by the length rule anyway
+    try:
+        stage = stage_service.create(session, user, name)
+    except stage_service.StageProblem as problem:
+        return stage_form(request, name, problem.message)
+    response = stage_form(request)
+    response.headers.update(
+        page_events(toast=f"{stage.name} added.", **{"close-dialog": "add-stage"})
+    )
+    return response
+
+
+@router.post("/applications/stages/order")
+@limiter.limit("60/minute")
+def stage_order(request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm):
+    """A stage heading was dragged: `ids` are all live stages, left to right. A list
+    that doesn't match (an old screen, another user's id) is 422 and changes nothing."""
+    raw = data.getlist("ids")
+    if not 0 < len(raw) <= MAX_STAGES:
+        raise HTTPException(status_code=422)
+    try:
+        ids = [int(value) for value in raw]
+        stage_service.reorder(session, user, ids)
+    except (ValueError, stage_service.BadOrder):
+        raise HTTPException(status_code=422) from None
+    return Response(
+        status_code=204, headers={"HX-Trigger": json.dumps({"applications-changed": True})}
+    )
+
+
+@router.post("/applications/stages/{stage_id}/rename")
+@limiter.limit("60/minute")
+def stage_rename(
+    request: Request, session: DbSession, user: RequiredUser, stage_id: str, data: SubmittedForm
+):
+    """The name typed in the stage's heading. Problems are said in the toast; the board
+    reloads either way, so the heading shows the stored name."""
+    stage = stage_service.get_owned(session, user, stage_id)
+    old_name = stage.name
+    try:
+        stage_service.rename(session, user, stage, str(data.get("name", ""))[:200])
+    except stage_service.StageProblem as problem:
+        return Response(status_code=204, headers=page_events(toast=problem.message))
+    if stage.name == old_name:
+        return Response(
+            status_code=204, headers={"HX-Trigger": json.dumps({"applications-changed": True})}
+        )
+    return Response(status_code=204, headers=page_events(toast=f"Renamed to {stage.name}."))
+
+
+@router.get("/applications/stages/{stage_id}/delete", response_class=HTMLResponse)
+def stage_delete_confirm(request: Request, session: DbSession, user: RequiredUser, stage_id: str):
+    """The delete confirmation, loaded into its modal: where its jobs should go."""
+    stage = stage_service.get_owned(session, user, stage_id)
+    others = [other for other in stage_service.stages(session, user) if other.id != stage.id]
+    if not others:  # the modal closes and the toast says why (app.js, openLoadedDialog)
+        return Response(
+            status_code=204, headers=page_events(toast="Interview keeps at least one stage.")
+        )
+    return templates.TemplateResponse(
+        request,
+        "applications/_stage_delete.html",
+        {
+            "stage": stage,
+            "others": others,
+            "card_count": len(stage_service.cards_in(session, user, stage.id)),
+        },
+    )
+
+
+@router.post("/applications/stages/{stage_id}/delete")
+@limiter.limit("60/minute")
+def stage_delete(
+    request: Request, session: DbSession, user: RequiredUser, stage_id: str, data: SubmittedForm
+):
+    """Delete a stage; its jobs (archived ones too) move to the chosen stage. Toast with
+    Undo, which brings the stage and those jobs back."""
+    stage = stage_service.get_owned(session, user, stage_id)
+    target = stage_service.get_owned(session, user, data["target"]) if data.get("target") else None
+    name = stage.name
+    try:
+        moved, place, target = stage_service.delete(session, user, stage, target)
+    except stage_service.StageProblem as problem:
+        return Response(
+            status_code=204,
+            headers=page_events(toast=problem.message, **{"close-dialog": "delete-stage"}),
+        )
+    toast = f"{name} deleted."
+    if moved:
+        jobs = "1 job" if len(moved) == 1 else f"{len(moved)} jobs"
+        toast = f"{name} deleted. {jobs} moved to {target.name}."
+    token = ""
+    if len(moved) <= STAGE_UNDO_MAX_CARDS:
+        token = undo_service.make_stage_token(user, stage.id, target.id, moved, place)
+    headers = page_events(
+        toast=toast,
+        undo_url=STAGE_UNDO_URL if token else "",
+        undo_token=token,
+        **{"close-dialog": "delete-stage"},
+    )
+    return Response(status_code=204, headers=headers)
+
+
+@router.post("/applications/stages/undo")
+@limiter.limit("60/minute")
+def stage_undo(request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm):
+    """Undo of a stage delete (toast). Refused with a reason if it can't come back."""
+    note = undo_service.read_stage_token(user, str(data.get("token", "")))
+    if note is None:
+        return Response(status_code=204, headers=page_events(toast="Nothing to undo."))
+    try:
+        stage_service.undo_delete(
+            session,
+            user,
+            note["stage_id"],
+            note["target_id"],
+            note["card_ids"],
+            note["place"],
+        )
+    except stage_service.StageProblem as problem:
+        return Response(status_code=204, headers=page_events(toast=problem.message))
+    return Response(status_code=204, headers=page_events(toast="Undone."))
 
 
 # --- Interview modal (D-076) -------------------------------------------------------------

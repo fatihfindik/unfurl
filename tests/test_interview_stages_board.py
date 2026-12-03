@@ -201,3 +201,210 @@ def test_bad_columns_are_422_and_change_nothing(auth_client, session, user, stag
 )
 def test_parse_column(value, expected):
     assert apps.parse_column(value) == expected
+
+
+# --- Managing stages (step 4) -----------------------------------------------------------
+
+
+def test_the_board_offers_add_and_stage_menus(auth_client, session, user, stages):
+    first, technical = stages
+    job(session, user, "Acme")
+
+    html = auth_client.get("/").text
+
+    assert 'data-dialog-open="add-stage"' in html
+    assert f'data-dialog-url="/applications/stages/{technical.id}/delete"' in html
+    assert f'hx-post="/applications/stages/{technical.id}/rename"' in html
+    assert "data-stage-list" in html and f'data-stage-id="{first.id}"' in html
+    # The fixed columns have no menu.
+    assert "Stage options" not in section(html, "saved")
+
+
+def test_the_last_stage_has_no_delete(auth_client, session, user):
+    job(session, user, "Acme")
+    only = stage_service.stages(session, user)[0]
+
+    html = auth_client.get("/").text
+
+    assert "Interview keeps at least one stage." in html
+    assert f"/applications/stages/{only.id}/delete" not in html
+
+
+def test_with_eight_stages_the_add_button_is_off(auth_client, session, user):
+    job(session, user, "Acme")
+    for number in range(2, 9):
+        stage_service.create(session, user, f"Round {number}")
+
+    html = auth_client.get("/").text
+
+    assert 'data-dialog-open="add-stage"' not in html
+    assert "Interview has the most stages allowed (8)" in html
+
+
+def test_add_a_stage(auth_client, session, user):
+    response = send(auth_client, "POST", "/applications/stages", name="Final round")
+
+    assert response.status_code == 200
+    events = trigger(response)
+    assert events["toast"]["message"] == "Final round added."
+    assert events["close-dialog"] == "add-stage" and events["applications-changed"]
+    assert [s.name for s in stage_service.stages(session, user)] == ["Interview", "Final round"]
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("", "Enter a name."), ("x" * 250, "Use 30 characters or fewer."), ("interview", "exists")],
+)
+def test_add_errors_come_back_in_the_form(auth_client, session, user, name, message):
+    response = send(auth_client, "POST", "/applications/stages", name=name)
+
+    assert response.status_code == 200
+    assert message in response.text and 'id="add-stage-form"' in response.text
+    assert "HX-Trigger" not in response.headers
+    assert len(stage_service.stages(session, user)) == 1
+
+
+def test_rename(auth_client, session, user, stages):
+    _, technical = stages
+
+    response = send(
+        auth_client, "POST", f"/applications/stages/{technical.id}/rename", name="Tech round"
+    )
+
+    assert response.status_code == 204
+    assert trigger(response)["toast"]["message"] == "Renamed to Tech round."
+    session.refresh(technical)
+    assert technical.name == "Tech round"
+
+
+def test_rename_to_the_same_name_says_nothing(auth_client, session, user, stages):
+    _, technical = stages
+
+    response = send(
+        auth_client,
+        "POST",
+        f"/applications/stages/{technical.id}/rename",
+        name="Technical interview",
+    )
+
+    assert "toast" not in trigger(response)
+    assert trigger(response)["applications-changed"]
+
+
+def test_a_bad_rename_says_why_and_keeps_the_name(auth_client, session, user, stages):
+    _, technical = stages
+
+    response = send(auth_client, "POST", f"/applications/stages/{technical.id}/rename", name="")
+
+    assert trigger(response)["toast"]["message"] == "Enter a name."
+    session.refresh(technical)
+    assert technical.name == "Technical interview"
+
+
+def test_reorder(auth_client, session, user, stages):
+    first, technical = stages
+
+    response = auth_client.post(
+        "/applications/stages/order",
+        data={"ids": [str(technical.id), str(first.id)]},
+        headers={"HX-Request": "true", "X-CSRF-Token": csrf_token(auth_client)},
+    )
+
+    assert response.status_code == 204
+    assert [s.name for s in stage_service.stages(session, user)] == [
+        "Technical interview",
+        "Interview",
+    ]
+
+
+def order(client, ids):
+    return client.post(
+        "/applications/stages/order",
+        data={"ids": [str(i) for i in ids]},
+        headers={"HX-Request": "true", "X-CSRF-Token": csrf_token(client)},
+    )
+
+
+def test_a_wrong_order_is_422(auth_client, session, user, stages):
+    first, technical = stages
+    other = create_user(session, email="other@example.com", password="y" * 12, full_name="O")
+    theirs = stage_service.stages(session, other)[0]
+
+    for ids in ([first.id], [first.id, theirs.id], [first.id, first.id], ["x", first.id], []):
+        assert order(auth_client, ids).status_code == 422, ids
+    assert order(auth_client, list(range(1, 11))).status_code == 422  # more than 8
+    assert [s.name for s in stage_service.stages(session, user)] == [
+        "Interview",
+        "Technical interview",
+    ]
+
+
+def test_the_delete_confirmation_names_the_jobs_and_the_other_stages(
+    auth_client, session, user, stages
+):
+    first, technical = stages
+    job(session, user, "Acme", status="interview", stage_id=technical.id)
+    job(session, user, "Beta", status="interview", stage_id=technical.id)
+
+    html = auth_client.get(f"/applications/stages/{technical.id}/delete").text
+
+    assert "Move its 2 jobs to" in html
+    assert f'<option value="{first.id}">Interview</option>' in html
+    assert f'<option value="{technical.id}"' not in html
+
+
+def test_the_delete_confirmation_of_the_last_stage_is_a_toast(auth_client, session, user):
+    only = stage_service.stages(session, user)[0]
+
+    response = auth_client.get(f"/applications/stages/{only.id}/delete")
+
+    assert response.status_code == 204
+    assert trigger(response)["toast"]["message"] == "Interview keeps at least one stage."
+
+
+def test_delete_moves_the_jobs_and_undo_brings_them_back(auth_client, session, user, stages):
+    first, technical = stages
+    card = job(session, user, "Acme", status="interview", stage_id=technical.id)
+
+    response = send(
+        auth_client, "POST", f"/applications/stages/{technical.id}/delete", target=str(first.id)
+    )
+
+    events = trigger(response)
+    assert events["toast"]["message"] == ("Technical interview deleted. 1 job moved to Interview.")
+    assert events["toast"]["undo_url"] == "/applications/stages/undo"
+    assert events["close-dialog"] == "delete-stage"
+    session.refresh(card)
+    assert card.interview_stage_id == first.id
+
+    undone = send(
+        auth_client, "POST", "/applications/stages/undo", token=events["toast"]["undo_token"]
+    )
+
+    assert trigger(undone)["toast"]["message"] == "Undone."
+    session.refresh(card)
+    assert card.interview_stage_id == technical.id
+    again = send(
+        auth_client, "POST", "/applications/stages/undo", token=events["toast"]["undo_token"]
+    )
+    assert trigger(again)["toast"]["message"] == "Nothing to undo."
+
+
+def test_a_broken_undo_token_is_nothing_to_undo(auth_client):
+    response = send(auth_client, "POST", "/applications/stages/undo", token="nonsense")
+
+    assert trigger(response)["toast"]["message"] == "Nothing to undo."
+
+
+def test_another_users_stage_is_404(auth_client, session, user):
+    other = create_user(session, email="other@example.com", password="y" * 12, full_name="O")
+    theirs = stage_service.create(session, other, "Their round")
+
+    assert auth_client.get(f"/applications/stages/{theirs.id}/delete").status_code == 404
+    for url, data in (
+        (f"/applications/stages/{theirs.id}/rename", {"name": "Mine now"}),
+        (f"/applications/stages/{theirs.id}/delete", {}),
+    ):
+        assert send(auth_client, "POST", url, **data).status_code == 404
+    session.refresh(theirs)
+    assert theirs.name == "Their round" and theirs.deleted_at is None

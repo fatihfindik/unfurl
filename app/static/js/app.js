@@ -185,6 +185,40 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
+  // An Interview stage's heading on the board (D-218): the ⋯ menu and renaming the
+  // stage in place. Enter or leaving the field saves (the form posts the name; the
+  // board then reloads with what is stored); Esc puts the old name back.
+  Alpine.data("stageHeading", () => ({
+    open: false,
+    editing: false,
+    toggle() {
+      this.open = !this.open;
+    },
+    close() {
+      this.open = false;
+    },
+    rename() {
+      this.open = false;
+      this.editing = true;
+      this.$nextTick(() => {
+        this.$refs.name.focus();
+        this.$refs.name.select();
+      });
+    },
+    cancel() {
+      this.open = false;
+      if (!this.editing) return;
+      this.editing = false;
+      this.$refs.name.value = this.$refs.name.defaultValue;
+    },
+    save() {
+      if (!this.editing) return; // Esc already put the old name back
+      this.editing = false;
+      if (this.$refs.name.value.trim() === this.$refs.name.defaultValue) return;
+      this.$refs.form.requestSubmit();
+    },
+  }));
+
   // The search and filter form on the Applications page. "Clear filters" loads the
   // page without filters (its own link); this empties the fields to match.
   Alpine.data("boardFilters", () => ({
@@ -343,10 +377,48 @@ function initBoard(root) {
   });
 }
 
+// Interview stages are dragged by their heading (D-218): the stage list
+// (data-stage-list) is a Sortable of its columns (data-stage-id) with the heading as
+// handle, separate from the cards' "board" group. The server gets every stage id, left
+// to right. If it refuses the order (an old screen), the board reloads from the server.
+function initStages(root) {
+  root.querySelectorAll("[data-stage-list]").forEach((list) => {
+    if (list.dataset.sortReady) return;
+    list.dataset.sortReady = "true";
+    list.addEventListener("htmx:responseError", () => {
+      htmx.trigger(document.body, "applications-changed");
+    });
+    Sortable.create(list, {
+      draggable: "[data-stage-id]",
+      handle: "[data-stage-handle]",
+      // The ⋯ button, its menu and the rename field don't start a drag.
+      filter: "input, button, [role=menu]",
+      preventOnFilter: false,
+      direction: "horizontal",
+      animation: 150,
+      ghostClass: "opacity-40",
+      delay: 150,
+      delayOnTouchOnly: true,
+      onEnd(event) {
+        if (event.oldIndex === event.newIndex) return;
+        const ids = [...list.querySelectorAll(":scope > [data-stage-id]")].map(
+          (column) => column.dataset.stageId,
+        );
+        htmx.ajax("POST", "/applications/stages/order", {
+          source: list,
+          swap: "none",
+          values: { ids },
+        });
+      },
+    });
+  });
+}
+
 // htmx.onLoad runs for the first page and for every piece of HTML htmx puts in,
 // so lists that come back after a save or a move get drag and drop again.
 htmx.onLoad(initSortable);
 htmx.onLoad(initBoard);
+htmx.onLoad(initStages);
 
 // The filter form sends every field, also the empty ones. Leaving out empty fields
 // and the default view keeps the address short ("/?q=acme", not
@@ -450,10 +522,10 @@ document.addEventListener("click", (event) => {
 // into "#<dialog id>-body". If loading fails (e.g. the goal was deleted in another
 // tab), the skeleton is still there: the modal closes and the server's toast says
 // why. The URLs are written by our templates; only the ones in LOADABLE_URL load.
-// Learning's forms, the Canva document forms (D-207), and on an application only the
-// document drawer (D-166).
+// Learning's forms, the Canva document forms (D-207), on an application only the
+// document drawer (D-166), and the Interview stage delete confirmation (D-218).
 const LOADABLE_URL =
-  /^\/(learning\/|canva\/(new(\?[a-z_]+=[A-Za-z0-9_]+(&[a-z_]+=[A-Za-z0-9_]+)*)?|\d+\/edit)$|applications\/\d+\/drawer\?doc=(cv|cover_letter)$)/;
+  /^\/(learning\/|canva\/(new(\?[a-z_]+=[A-Za-z0-9_]+(&[a-z_]+=[A-Za-z0-9_]+)*)?|\d+\/edit)$|applications\/\d+\/drawer\?doc=(cv|cover_letter)$|applications\/stages\/\d+\/delete$)/;
 function openLoadedDialog(dialogId, url) {
   const dialog = document.getElementById(dialogId);
   const body = document.getElementById(`${dialogId}-body`);
