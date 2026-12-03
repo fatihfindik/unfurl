@@ -232,6 +232,19 @@ def build_plan(all_tasks: list[LearningTask], view: str, today: dt.date) -> Plan
     )
 
 
+def calendar_days(
+    tasks: list[LearningTask], start: dt.date, end: dt.date
+) -> dict[dt.date, list[LearningTask]]:
+    """Every day from `start` to `end` with its tasks (UX1-C, D-219): open ones first,
+    then done ones, each in the order they were added. Days without tasks are there
+    too, with an empty list, so the calendar can draw every cell."""
+    days = {start + dt.timedelta(days=n): [] for n in range((end - start).days + 1)}
+    for task in sorted(tasks, key=lambda task: (task.done, task.id or 0)):
+        if task.due_date in days:
+            days[task.due_date].append(task)
+    return days
+
+
 # --- Goals and tasks -------------------------------------------------------------------------
 
 
