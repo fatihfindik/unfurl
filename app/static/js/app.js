@@ -427,6 +427,10 @@ function initCalendar(root) {
       group: "calendar",
       draggable: "[data-draggable]",
       sort: false,
+      // Mouse events instead of the browser's own drag: a chip is small text, and a
+      // native drag started on text becomes a text selection (manual test, UX1-C).
+      forceFallback: true,
+      fallbackOnBody: true,
       animation: 150,
       ghostClass: "opacity-40",
       delay: 150,
@@ -604,7 +608,11 @@ document.addEventListener("close-dialog", (event) => {
 document.addEventListener("click", (event) => {
   const opener = event.target.closest("[data-dialog-open]");
   if (opener) {
-    document.getElementById(opener.dataset.dialogOpen)?.showModal();
+    const dialog = document.getElementById(opener.dataset.dialogOpen);
+    dialog?.showModal();
+    // The browser focuses the first button (the ✕); start in the first field so the
+    // user can type right away (manual test UX1-B: "Add an interview stage").
+    dialog?.querySelector("form:not([method=dialog]) :is(input:not([type=hidden]), textarea, select)")?.focus();
     return;
   }
   if (event.target.closest("[data-dialog-close]")) {
