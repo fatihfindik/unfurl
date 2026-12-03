@@ -224,6 +224,14 @@ def test_week_view_shows_monday_to_sunday(auth_client, session, user):
     assert "CTEs" in html and "Monday after" not in html
 
 
+@pytest.mark.parametrize("cal, days", [("month", 35), ("week", 7)])
+def test_every_day_has_the_link_a_click_on_the_day_follows(auth_client, session, user, cal, days):
+    # app.js follows data-day-link when a day is clicked anywhere (manual test, UX1-C).
+    html = calendar(auth_client, cal=cal, date="2026-12-03").text
+
+    assert html.count("data-day-link") == days
+
+
 def test_the_cookies_open_the_calendar_next_time(auth_client, session, user):
     goal(session, user)
     auth_client.cookies.set("learning_plan", "calendar")
@@ -295,6 +303,9 @@ def test_job_steps_show_and_hide(auth_client, session, user):
     hidden = calendar(auth_client, cal="week", date="2026-12-04", steps=0)
 
     assert "Adyen · Interview" in shown.text and "14:00" in shown.text
+    # The chip opens the job; it is a link, so a click on it doesn't choose the day.
+    adyen = re.search(r'<a href="(/applications/\d+)" title="14:00 · Adyen', shown.text)
+    assert adyen is not None
     assert "Adyen" not in hidden.text
     assert cookie(hidden, "learning_steps") == "off"
 
