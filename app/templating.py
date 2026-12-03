@@ -53,6 +53,16 @@ def sidebar_context(request: Request) -> dict:
     return {"sidebar_collapsed": request.cookies.get("sidebar") == "collapsed"}
 
 
+def board_rejected_context(request: Request) -> dict:
+    """Add `rejected_open`: True when the `board_rejected` cookie says "open" (D-217).
+
+    The Rejected column starts closed (SPEC §6.7); the user's Show / Hide choice is kept
+    in the cookie, so the board is drawn the same way next time, without a jump while
+    loading. Any other value means closed, so the cookie can't inject anything.
+    """
+    return {"rejected_open": request.cookies.get("board_rejected") == "open"}
+
+
 def request_context(request: Request) -> dict:
     """Add the session's CSRF token (for forms and htmx) and the logged-in user, if any.
 
@@ -94,7 +104,13 @@ def take_flash(request: Request) -> dict | None:
 # Autoescape is on for .html files, so user and AI text is always HTML-escaped (SPEC §10.1).
 # Context processors run for every template response and add shared variables.
 templates = Jinja2Templates(
-    directory=TEMPLATES_DIR, context_processors=[theme_context, sidebar_context, request_context]
+    directory=TEMPLATES_DIR,
+    context_processors=[
+        theme_context,
+        sidebar_context,
+        board_rejected_context,
+        request_context,
+    ],
 )
 
 

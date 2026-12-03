@@ -165,9 +165,14 @@ document.addEventListener("alpine:init", () => {
   });
 
   // The board on the Applications page: is the Rejected column open? (SPEC §6.7:
-  // closed at first.) Kept here, outside the part of the page that reloads.
+  // closed at first.) Kept here, outside the part of the page that reloads. The
+  // choice is kept in the "board_rejected" cookie (D-217); the server reads it and
+  // draws data-rejected, which is where this starts from.
   Alpine.data("board", () => ({
     rejectedOpen: false,
+    init() {
+      this.rejectedOpen = this.$el.dataset.rejected === "open";
+    },
     // As text for the data-rejected attribute: Alpine removes an attribute whose
     // value is false, and the CSS needs to see "closed" too.
     get rejectedState() {
@@ -175,6 +180,8 @@ document.addEventListener("alpine:init", () => {
     },
     toggleRejected() {
       this.rejectedOpen = !this.rejectedOpen;
+      const value = this.rejectedOpen ? "open" : "closed";
+      document.cookie = `board_rejected=${value}; Path=/; Max-Age=${ONE_YEAR_IN_SECONDS}; SameSite=Lax`;
     },
   }));
 

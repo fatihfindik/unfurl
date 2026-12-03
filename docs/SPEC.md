@@ -2,7 +2,8 @@
 
 > **Ürün adı:** Unfurl (önceki çalışma adı: ApplyKit). Marka ve domain kontrolü ürünleşme öncesi yapılacak (EUIPO/TMview).
 > **Sahibi:** Fatih Findik
-> **Durum:** MVP planı, v2.2.0 — 2026-11-29
+> **Durum:** MVP planı, v2.2.1 — 2026-12-03
+> v2.2.1: UX1-A (#133): board'daki Rejected sütununun açık/kapalı seçimi `board_rejected` cookie'sinde hatırlanır; sunucu ilk çizimde doğru durumu basar (D-217; plan `docs/plans/UX1.md`).
 > v2.2.0: **Canva belgeleri ve Claude Desktop akışı (M15, D-206…D-214; plan `docs/plans/M15.md`):** belgeler Canva'da durabilir (Settings › Documents › `document_source`); Documents sayfası Canva master'larını ve ilana özel kopyaları kaydeder, kopya başvuruya bağlanır, gönderilen PDF yüklenir ve başvuruda kilitlenir (M15a1, M15a2). Claude Desktop yerel MCP ile ilanı ve belgeleri okur, uyum analizini, belge yorumlarını (M15b) ve mock interview provalarını (M15c) Unfurl'e kaydeder; Unfurl yine Anthropic API çağırmaz (D-150). Uygulama içi asistan aşama 2 (sonra). §10.2'deki "PDF saklanmaz" kuralı başvuruya yüklenen PDF'leri kapsamaz (D-208).
 > v2.1.46: Kişisel ortama telefondan erişim: Tailscale `serve` (sadece tailnet, HTTPS); `APP_BASE_URL` ts.net adresi olur, port `127.0.0.1`'de kalır, `funnel` yok (D-205).
 > v2.1.45: Teknik borçlar (#17, #18, #64): login kilidi ve e-posta sınırı `SecurityCounter` tablosunda (§5.13, HMAC'li anahtarlar, saatlik temizlik; D-198); production `https://` `APP_BASE_URL` ve `FORWARDED_ALLOW_IPS` ister; eklentinin production kopyası `scripts/build_extension.py` (D-199).
@@ -735,7 +736,7 @@ ATS kuralları (tüm şablonlarda): gerçek metin (görsel değil), tablo ile d�
 - DACH formatı: gönderen bilgileri, alıcı adresi, şehir + tarih, Betreff (konu), Anrede, gövde, kapanış ("Mit freundlichen Grüßen"), isim. Dil EN veya TR ise o dilin konvansiyonlarına uygun kalıplar kullanılır.
 
 ### 6.7 Board, liste ve başvuru detayı
-- **Kanban görünümü (varsayılan):** sütunlar Saved | Applied | Interview | Offer | Rejected. Rejected sütunu varsayılan olarak daraltılmıştır ("Show"). Her sütun kendi içinde kaydırılır; çok kart varsa ilk 20 + "Show more".
+- **Kanban görünümü (varsayılan):** sütunlar Saved | Applied | Interview | Offer | Rejected. Rejected sütunu varsayılan olarak daraltılmıştır ("Show"); kullanıcının Show / Hide seçimi hatırlanır (`board_rejected` cookie'si, D-217). Her sütun kendi içinde kaydırılır; çok kart varsa ilk 20 + "Show more".
 - Kart: şirket, pozisyon, konum, kaynak, son güncelleme (uyum skoru rozeti V2, D-150: ≥75 yeşil, 50–74 sarı, <50 gri). Kartta durum menüsü yoktur; alt satırda her zaman görünen bir **arşiv ikonu** vardır (tooltip "Archive"; listedeki gibi toast + Undo, D-215).
 - Durum **sürükle-bırak** ile değişir (SortableJS → HTMX `PATCH /applications/{id}/move`), toast + Undo. Saved → Applied geçişinde bağlı belgeler kilitlenir.
 - **Interview'a taşıma** (board, detay veya asistan) bir modal açar: tarih, saat, tür (video/telefon/yerinde), kiminle (opsiyonel). "Skip, I will add it later" mümkündür.
@@ -1454,6 +1455,10 @@ MVP'de deploy yok; kişisel local ortam kullanılır (§11, D-155, D-156). Aşa�
 ### M15c — Claude Desktop: mock interview provası (D-211)
 - Interview prep'te Practice with Claude kartı, "Save as answer draft"; MCP `get_interview_prep`, `list_stories`, `save_practice_session`, prompt `mock_interview`
 - **Kabul:** Prova kaydediliyor ve Interview prep'te görünüyor (elle + test). "Save as answer draft" var olan cevabı ezmiyor ve Undo'su var (test). Sınırlar ve sahiplik (test).
+
+### UX1 — UX iyileştirmeleri (plan: `docs/plans/UX1.md`)
+- **UX1-A** Board: Rejected sütununun açık/kapalı seçimi hatırlanır (D-217). **Kabul:** `board_rejected=open` cookie'siyle board açık Rejected ile çiziliyor, başka her değer kapalı (test). Kapatır: #133.
+
 ---
 
 ## 13. Test Stratejisi
