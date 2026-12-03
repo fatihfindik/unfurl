@@ -2,7 +2,8 @@
 
 > **Ürün adı:** Unfurl (önceki çalışma adı: ApplyKit). Marka ve domain kontrolü ürünleşme öncesi yapılacak (EUIPO/TMview).
 > **Sahibi:** Fatih Findik
-> **Durum:** MVP planı, v2.2.1 — 2026-12-03
+> **Durum:** MVP planı, v2.2.2 — 2026-12-03
+> v2.2.2: UX1-B (#134): Interview sütunu kullanıcının **aşamalarına** bölünebilir (ör. HR interview, Technical interview, Final): ekle, yeniden adlandır, başlıktan sürükleyerek sırala, sil + Undo; diğer dört sütun sabit. Kurallar (kilit, Next step, Interview prep) durumdan gelir, aşama sadece sütundur. `InterviewStage` tablosu, `Application.interview_stage_id` (D-218; plan `docs/plans/UX1.md`).
 > v2.2.1: UX1-A (#133): board'daki Rejected sütununun açık/kapalı seçimi `board_rejected` cookie'sinde hatırlanır; sunucu ilk çizimde doğru durumu basar (D-217; plan `docs/plans/UX1.md`).
 > v2.2.0: **Canva belgeleri ve Claude Desktop akışı (M15, D-206…D-214; plan `docs/plans/M15.md`):** belgeler Canva'da durabilir (Settings › Documents › `document_source`); Documents sayfası Canva master'larını ve ilana özel kopyaları kaydeder, kopya başvuruya bağlanır, gönderilen PDF yüklenir ve başvuruda kilitlenir (M15a1, M15a2). Claude Desktop yerel MCP ile ilanı ve belgeleri okur, uyum analizini, belge yorumlarını (M15b) ve mock interview provalarını (M15c) Unfurl'e kaydeder; Unfurl yine Anthropic API çağırmaz (D-150). Uygulama içi asistan aşama 2 (sonra). §10.2'deki "PDF saklanmaz" kuralı başvuruya yüklenen PDF'leri kapsamaz (D-208).
 > v2.1.46: Kişisel ortama telefondan erişim: Tailscale `serve` (sadece tailnet, HTTPS); `APP_BASE_URL` ts.net adresi olur, port `127.0.0.1`'de kalır, `funnel` yok (D-205).
@@ -494,7 +495,8 @@ Kullanıcı başına 500 Canva belgesi. Kayıttan silme (Canva'daki tasarım sil
 | description_structured | JSON | AI çıktısı (bkz. 9.3) |
 | language | str, nullable | İlanın dili |
 | status | enum saved/applied/interview/offer/rejected/withdrawn | |
-| position | int | Kanban sütunu içindeki sıra |
+| interview_stage_id | FK → interviewstage, nullable, `SET NULL`, index | Interview'daki aşaması (sütunu); sadece `status = interview` iken dolu (UX1-B, D-218) |
+| position | int | Kanban sütunu içindeki sıra (Interview'da aşama içindeki) |
 | applied_at | date, nullable | |
 | next_action_type | enum apply_by/follow_up/interview/thank_you/reply_offer/custom, nullable | Bkz. 6.13. Sadece **elle konan** next step saklanır; otomatik olan durumdan hesaplanır (D-073) |
 | next_action_at | datetime, nullable | Next step tarihi (interview için saat dahil) |
@@ -514,6 +516,15 @@ Kullanıcı başına 500 Canva belgesi. Kayıttan silme (Canva'daki tasarım sil
 | last_activity_at | datetime | Kartta ve listede "Updated": ekleme, durum değişikliği, arşiv ve restore'da değişir (sıra değişince değişmez; D-061) |
 | interview_notes | text, nullable | Interview prep › Company & role notes (M14a, D-177), en fazla 10 000 karakter |
 | interview_prep_started_at | datetime, nullable | "Start interview prep" ya da "Start with an empty list" anı; hazır set bir kez eklenir (D-178) |
+
+### 5.5a InterviewStage (Interview aşamaları, UX1-B, D-218)
+Kullanıcının Interview içindeki sütunları. Her kullanıcının en az bir aşaması vardır (kayıtta "Interview" adıyla oluşur; eski hesaplara migration 0028 ekledi).
+| Alan | Tip | Not |
+|---|---|---|
+| user_id | FK, cascade, index | |
+| name | str(30) | Kullanıcının canlı aşamaları arasında tekil (büyük/küçük harf ve aksan farkı gözetilmez, D-067); kontrol karakterleri silinir |
+| position | int | Soldan sağa sıra |
+| deleted_at | datetime, nullable | Silinen aşama Undo için bir süre kalır, sonraki silmede kalıcı silinir (10 dk) |
 
 ### 5.5b InterviewQuestion (mülakat soruları, M14a, D-177)
 
@@ -539,7 +550,7 @@ user_id (FK, cascade), application_id (FK, cascade), story_id (FK, cascade), cre
 | Alan | Tip |
 |---|---|
 | application_id | FK |
-| type | enum created/status_changed/note_added/document_linked/fit_analyzed/documents_created/interview_scheduled/next_step_changed/archived/restored |
+| type | enum created/status_changed/stage_changed/note_added/document_linked/fit_analyzed/documents_created/interview_scheduled/next_step_changed/archived/restored |
 | from_status, to_status | str, nullable |
 | message | str, nullable |
 
@@ -737,6 +748,7 @@ ATS kuralları (tüm şablonlarda): gerçek metin (görsel değil), tablo ile d�
 
 ### 6.7 Board, liste ve başvuru detayı
 - **Kanban görünümü (varsayılan):** sütunlar Saved | Applied | Interview | Offer | Rejected. Rejected sütunu varsayılan olarak daraltılmıştır ("Show"); kullanıcının Show / Hide seçimi hatırlanır (`board_rejected` cookie'si, D-217). Her sütun kendi içinde kaydırılır; çok kart varsa ilk 20 + "Show more".
+- **Interview aşamaları (UX1-B, D-218):** Interview bir ya da daha fazla aşamadan (sütundan) oluşur, en fazla 8. Birden fazlaysa grubun üstünde "Interview · n stages" etiketi. Grubun sağındaki ince kesikli **+** sütunu "Add an interview stage" modalını açar (sadece ad). Aşama başlığındaki `⋯` menüsü: **Rename** (başlıkta yerinde; Enter ya da odak kaybı kaydeder, Esc vazgeçer) ve **Delete stage** (kartlar, arşivliler dahil, seçilen başka aşamaya taşınır; toast + Undo; son aşama silinemez). Aşamalar başlıklarından sürüklenerek sıralanır. Saved, Applied, Offer, Rejected sabittir (menü yok, sürüklenmez). İki aşama arasında taşınan kartın durumu Interview kalır: kilit, Next step ve Interview prep değişmez; timeline'a "Moved to {stage}" yazılır, toast + Undo ve Interview modalı yeni turun tarihi için açılır (atlanabilir). Interview'a aşamasız giren kart (detay seçicisi tek aşamada, MCP) en soldaki aşamaya girer; Interview'dan çıkınca aşaması boşalır. Liste görünümünde ve detaydaki durum seçicide birden fazla aşama varsa "Interview · {stage}".
 - Kart: şirket, pozisyon, konum, kaynak, son güncelleme (uyum skoru rozeti V2, D-150: ≥75 yeşil, 50–74 sarı, <50 gri). Kartta durum menüsü yoktur; alt satırda her zaman görünen bir **arşiv ikonu** vardır (tooltip "Archive"; listedeki gibi toast + Undo, D-215).
 - Durum **sürükle-bırak** ile değişir (SortableJS → HTMX `PATCH /applications/{id}/move`), toast + Undo. Saved → Applied geçişinde bağlı belgeler kilitlenir.
 - **Interview'a taşıma** (board, detay veya asistan) bir modal açar: tarih, saat, tür (video/telefon/yerinde), kiminle (opsiyonel). "Skip, I will add it later" mümkündür.
@@ -745,7 +757,7 @@ ATS kuralları (tüm şablonlarda): gerçek metin (görsel değil), tablo ile d�
 - **"Add job"** modalı: eklentiyi öneren bilgi kutusu, link veya ilan metni, alanlar, Status ("Auto-fill with AI · 1 credit" V2, D-150). Kayıt sonrası toast + Undo.
 
 **Başvuru detay sayfası (/applications/{id}):**
-- **Başlık** (6.0/3): "← Applications", şirket avatarı, pozisyon, şirket · konum · çalışma şekli · kaynak, "‹ 1 of 10 ›", durum seçici (Saved/Applied/Interview/Offer/Rejected/Archived), "View posting ↗".
+- **Başlık** (6.0/3): "← Applications", şirket avatarı, pozisyon, şirket · konum · çalışma şekli · kaynak, "‹ 1 of 10 ›", durum seçici (Saved/Applied/Interview/Offer/Rejected/Archived; birden fazla Interview aşaması varsa her biri ayrı seçenek, D-218), "View posting ↗".
 - **Sekmeler:** **Apply** (başvurudan sonra adı **Progress**), **Interview prep** (M14a, D-176: durum Applied, Interview, Offer veya Rejected iken; `?tab=interview`) ve **Job & details**.
 - **Interview prep sekmesi (M14a, D-176…D-180):** üstte mülakat bilgisi (yoksa "Add it"); boşken "Start interview prep" (12 olası soru + 4 soracağın soru, İngilizce, `{company}` dolu; bir kez) ve "Start with an empty list"; **Likely questions** kategoriye göre, her birinde yazarken kaydedilen cevap taslağı, "{n} of {m} answered"; **Company & role notes** (tek alan); **Questions to ask them** ("asked" işareti, cevap notu). Ekle, düzenle, sil + Undo. Arşivli başvuruda salt okunur. Likely questions ile notlar arasında **Stories for this interview** kartı (M14b, D-183): My profile'daki hikâyelerden seçilir. Likely questions'ın üstünde **Practice with Claude** kartı (M15c, D-211): "Ask Claude" kutusu, en yeni prova (soru, cevap özeti, geri bildirim, değerlendirme; "Save as answer draft": cevabı ezmez, altına ekler, Undo), eskiler kapalı listede.
 - **Apply sekmesi – MVP: 2 adım (M9a, D-150):** ① **Prepare documents:** bu ilan için master CV'den (ve varsa master mektuptan) taslak kopya oluştur ve başvuruya bağla; her biri için "Preview & edit". AI önerisi yok. ② **Final check:** kural tabanlı kontrol listesi (D-151: CV bağlı, CV'de ad ve e-posta, CV'de özet ya da deneyim, mektup bağlı, mektuptaki şirket, mektup gövdesi, CV ve mektup aynı dilde, ilan süresi; `ok`/`warn`/`missing`), her eksik düzeltme sayfasına götürür, **hiçbir şeyi engellemez**; altında "CV (PDF)" ve "Cover letter (PDF)" linkleri ve "I have applied · mark as applied" (durum seçiciyle aynı: kilit, `ApplicationDocument`, toast + Undo). Prepare adımı CV bağlanınca tamamlanır ve daralır (mektup isteğe bağlı); Final check o zamana kadar pasiftir (D-165). Sekme adresle seçilir: `/applications/{id}` ilk sekme, `?tab=details` Job & details; arşivli başvuruda işlemler gösterilmez (D-164).
@@ -1458,6 +1470,7 @@ MVP'de deploy yok; kişisel local ortam kullanılır (§11, D-155, D-156). Aşa�
 
 ### UX1 — UX iyileştirmeleri (plan: `docs/plans/UX1.md`)
 - **UX1-A** Board: Rejected sütununun açık/kapalı seçimi hatırlanır (D-217). **Kabul:** `board_rejected=open` cookie'siyle board açık Rejected ile çiziliyor, başka her değer kapalı (test). Kapatır: #133.
+- **UX1-B** Board: Interview aşamaları (D-218). `InterviewStage`, migration 0028, aşama ekle / yeniden adlandır / sırala / sil + Undo, kart aşamalar arasında, liste ve detay seçicisinde aşama adı, MCP `interview_stage`. **Kabul:** migration mevcut interview kartlarını (arşivliler dahil) varsayılan aşamaya bağlıyor (test). Aşamalar arası taşıma durum olayı yazmıyor ve kilitlemiyor, `stage_changed` yazıyor; pozisyonlar aşama başına ve Undo sonrası doğru (test). Ad kuralları, 8 sınırı, son aşama, yabancı/silinmiş aşama 404/422, token'lar, CSRF, hız sınırları (test). Kapatır: #134.
 
 ---
 
