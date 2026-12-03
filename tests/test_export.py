@@ -137,7 +137,11 @@ def test_nothing_of_another_user_is_in_it(auth_client, session, user):
     data = exported(auth_client)
 
     assert data["profile"] is None
-    assert all(data[section.key] == [] for section in export_service.SECTIONS)
+    # Every account has its own default Interview stage (D-218): only that one is in it.
+    stages = data["interview_stages"]
+    assert [s["name"] for s in stages] == ["Interview"]
+    others = [s for s in export_service.SECTIONS if s.key != "interview_stages"]
+    assert all(data[section.key] == [] for section in others)
     assert "other@example.com" not in json.dumps(data)
 
 

@@ -26,6 +26,7 @@ from app.models.cover_letter import CoverLetter  # noqa: E402
 from app.models.cv import CVDocument  # noqa: E402
 from app.models.external_document import ExternalDocument  # noqa: E402
 from app.models.interview import InterviewQuestion, InterviewStory  # noqa: E402
+from app.models.interview_stage import InterviewStage  # noqa: E402
 from app.models.learning import (  # noqa: E402
     LearningGoal,
     LearningResource,
@@ -67,6 +68,7 @@ __all__ = [
     "Experience",
     "FitAnalysis",
     "InterviewQuestion",
+    "InterviewStage",
     "InterviewStory",
     "LanguageSkill",
     "LearningGoal",

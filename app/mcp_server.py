@@ -34,6 +34,7 @@ from mcp.server.mcpserver.prompts import Prompt
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import Engine
+from sqlalchemy.orm import object_session
 from sqlmodel import Session, col, func, select
 
 from app.models import (
@@ -58,6 +59,7 @@ from app.services import (
     interview_prep_service,
     practice_service,
     review_service,
+    stage_service,
 )
 from app.services import change_set_service as changes
 from app.services import learning_service as learning
@@ -655,11 +657,17 @@ def _next_step(application: Application) -> dict | None:
 
 
 def application_info(application: Application) -> dict:
+    # Inside Interview, the user's stage (column) it is in, e.g. "Technical interview" (D-218).
+    stage = None
+    session = object_session(application)
+    if application.status == "interview" and session is not None:
+        stage = stage_service.name_of(session, application.user_id, application.interview_stage_id)
     return {
         "id": application.id,
         "company": application.company,
         "job_title": application.job_title,
         "status": application.status,
+        "interview_stage": stage,
         "archived": application.archived,
         "applied_at": application.applied_at.isoformat() if application.applied_at else None,
         "next_step": _next_step(application),

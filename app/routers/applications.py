@@ -14,8 +14,15 @@ from sqlmodel import Session
 from starlette.datastructures import FormData
 
 from app.db import get_session
-from app.models import CoverLetter, CVDocument, ExternalDocument, User
+from app.models import (
+    Application,
+    CoverLetter,
+    CVDocument,
+    ExternalDocument,
+    User,
+)
 from app.models.application import BOARD_STATUSES, MAX_DESCRIPTION
+from app.models.interview_stage import MAX_STAGE_NAME, MAX_STAGES
 from app.schemas.application import (
     ADD_JOB_STATUSES,
     AddJobForm,
@@ -40,6 +47,7 @@ from app.services import (
     pdf_service,
     practice_service,
     review_service,
+    stage_service,
     undo_service,
 )
 from app.services.auth_service import require_user
@@ -109,10 +117,18 @@ TOO_MANY_APPLICATIONS = (
 )
 
 
+def column_title(session: Session, application: Application) -> str:
+    """The name of the card's column: its status, or inside Interview its stage (D-218)."""
+    if application.status == "interview":
+        name = stage_service.name_of(session, application.user_id, application.interview_stage_id)
+        if name:
+            return name
+    return STATUS_TITLES[application.status]
+
+
 def board_context(session: Session, user: User, query: BoardQuery) -> dict:
     """What the page needs for the board or the list. Both views share the counts
     per status (column headings, summary cards above the list)."""
-    cards = application_service.board(session, user, query.filters)
     context = {
         "query": query,
         "attention": attention_items(session, user),
@@ -132,19 +148,28 @@ def board_context(session: Session, user: User, query: BoardQuery) -> dict:
         return context | list_context(session, user, query)
 
     columns = []
-    for status in BOARD_STATUSES:
-        show_all = status in query.more
+    for column in application_service.board_columns(session, user, query.filters):
+        show_all = column.key in query.more
         columns.append(
             {
-                "key": status,
-                "title": STATUS_TITLES[status],
-                "count": len(cards[status]),  # with the filters: what the column holds
-                "cards": cards[status] if show_all else cards[status][:COLUMN_LIMIT],
+                "key": column.key,
+                "status": column.status,
+                "stage_id": column.stage.id if column.stage else None,
+                # An Interview stage has its own name (D-218).
+                "title": column.stage.name if column.stage else STATUS_TITLES[column.status],
+                "count": len(column.cards),  # with the filters: what the column holds
+                "cards": column.cards if show_all else column.cards[:COLUMN_LIMIT],
                 # Where "Show more" leads; empty when every card is shown already.
-                "more_url": "" if show_all else query.with_more(status).url,
+                "more_url": "" if show_all else query.with_more(column.key).url,
             }
         )
-    return context | {"columns": columns}
+    stage_count = sum(1 for column in columns if column.get("status") == "interview")
+    return context | {
+        "columns": columns,
+        "stage_count": stage_count,
+        "max_stages": MAX_STAGES,
+        "max_stage_name": MAX_STAGE_NAME,
+    }
 
 
 ATTENTION_SHOWN = 3  # the most urgent ones; the rest under "Show all (n)" (SPEC §6.3)
@@ -164,6 +189,12 @@ def attention_items(session: Session, user: User) -> list[dict]:
     ]
 
 
+def stage_names(session: Session, user: User) -> dict[int, str]:
+    """{stage id: name} when the user has more than one Interview stage, else empty."""
+    stages = stage_service.stages(session, user)
+    return {stage.id: stage.name for stage in stages} if len(stages) > 1 else {}
+
+
 def list_context(session: Session, user: User, query: BoardQuery) -> dict:
     """One page of the list view. A page number past the end shows the last page."""
     jobs = application_service.listing(session, user, query.sort, query.filters)
@@ -173,6 +204,8 @@ def list_context(session: Session, user: User, query: BoardQuery) -> dict:
     rows = jobs[first : first + PAGE_SIZE]
     return {
         "rows": rows,
+        # With more than one Interview stage the status says which (D-218).
+        "stage_names": stage_names(session, user),
         "total": len(jobs),
         "first_row": first + 1 if rows else 0,
         "last_row": first + len(rows),
@@ -317,21 +350,26 @@ def application_move(
     application_id: str,
     data: SubmittedForm,
 ):
-    """A card was dropped on the board (D-063): `status` is the column, `after_id` the
-    card above it (empty at the top). The answer has no HTML: the page reloads the
-    board itself, so it always shows what is stored."""
+    """A card was dropped on the board (D-063): `column` is the column ("applied", or
+    "interview-<stage id>" for an Interview stage, D-218; `status` from older pages),
+    `after_id` the card above it (empty at the top). The answer has no HTML: the page
+    reloads the board itself, so it always shows what is stored."""
     application = application_service.get_owned_application(session, user, application_id)
+    column = application_service.parse_column(str(data.get("column") or data.get("status") or ""))
+    if column is None:
+        raise HTTPException(status_code=422)
+    status, stage_id = column
     before = application_service.note(session, user, application)
     try:
         event = application_service.move(
-            session, user, application, str(data.get("status", "")), data.get("after_id") or None
+            session, user, application, status, data.get("after_id") or None, stage_id=stage_id
         )
-    except application_service.NotOnBoard:
+    except (application_service.NotOnBoard, application_service.BadColumn):
         raise HTTPException(status_code=422) from None
 
     if event is None:  # only the order changed: no toast (D-065)
         return Response(status_code=204, headers={"HX-Trigger": "applications-changed"})
-    toast = f"{application.company} moved to {STATUS_TITLES[application.status]}."
+    toast = f"{application.company} moved to {column_title(session, application)}."
     more = {"open-interview": application.id} if application.status == "interview" else {}
     return Response(
         status_code=204,
@@ -422,6 +460,8 @@ def timeline_text(event, source_name: str) -> str:
         before = STATUS_TITLES.get(event.from_status or "", event.from_status)
         after = STATUS_TITLES.get(event.to_status or "", event.to_status)
         return f"Status: {before} → {after}"
+    if event.type == "stage_changed":  # between two Interview stages (D-218)
+        return f"Moved to {event.message or 'another stage'}"
     if event.type == "note_added":
         return f"Note: {event.message or ''}"
     return {"archived": "Archived", "restored": "Restored"}.get(event.type, event.message or "")
@@ -492,9 +532,29 @@ def detail_context(session: Session, user: User, application) -> dict:
             "after_url": f"/applications/{after_id}" if after_id else "",
             **timeline_context(events, source_name),
             "interview_type_names": next_step_service.INTERVIEW_TYPE_NAMES,
-            "status_choices": [*STATUS_TITLES.items(), ("archived", "Archived")],
+            **status_picker(session, user, application),
         }
     )
+
+
+def status_picker(session: Session, user: User, application) -> dict:
+    """The detail page's status choices (D-076): the statuses, inside Interview one
+    choice per stage when there is more than one ("Interview · HR interview", D-218),
+    and Archived. The value of a stage is its column name ("interview-12")."""
+    stages = stage_service.stages(session, user)
+    several = len(stages) > 1  # with one stage the picker looks as before
+    choices = []
+    for status, title in STATUS_TITLES.items():
+        if status == "interview" and several:
+            choices += [(f"interview-{s.id}", f"Interview · {s.name}") for s in stages]
+        else:
+            choices.append((status, title))
+    current = application.status
+    if application.archived:
+        current = "archived"
+    elif current == "interview" and several:
+        current = f"interview-{application.interview_stage_id}"
+    return {"status_choices": [*choices, ("archived", "Archived")], "status_current": current}
 
 
 def first_tab(application) -> str:
@@ -832,17 +892,23 @@ def application_status(
     """The status picker on the detail page (D-076): works with the keyboard, unlike
     dragging (D-069). Toast with Undo; the page reloads its parts (application-changed)."""
     application = application_service.get_owned_application(session, user, application_id)
-    status = str(data.get("status", ""))
-    if status not in PICKER_STATUSES:
+    value = str(data.get("status", ""))
+    # A status, "archived", or an Interview stage as "interview-<id>" (D-218).
+    column = ("archived", None) if value == "archived" else application_service.parse_column(value)
+    if column is None or column[0] not in PICKER_STATUSES:
         raise HTTPException(status_code=422)
+    status, stage_id = column
     before = application_service.note(session, user, application)
-    events = application_service.set_status(session, user, application, status)
+    try:
+        events = application_service.set_status(session, user, application, status, stage_id)
+    except application_service.BadColumn:
+        raise HTTPException(status_code=422) from None
     if not events:  # it already had that status (another tab)
         return Response(status_code=204, headers={"HX-Trigger": "application-changed"})
     if status == "archived":
         toast = f"{application.company} archived."
     else:
-        toast = f"{application.company} moved to {STATUS_TITLES[status]}."
+        toast = f"{application.company} moved to {column_title(session, application)}."
     # Interview: the modal asks for the date next; the status is already changed, so
     # "Skip" leaves it as it is (SPEC M4b acceptance, D-076).
     more = {"open-interview": application.id} if status == "interview" else {}
@@ -850,6 +916,156 @@ def application_status(
         status_code=204,
         headers=undo_events(session, user, application, events, before, toast, **more),
     )
+
+
+# --- Interview stages (UX1-B, D-218) ------------------------------------------------------
+# The user's columns inside Interview: add (the "+" column), rename and delete (the
+# stage's ⋯ menu), reorder (drag the heading). Every answer reloads the board.
+
+STAGE_UNDO_URL = "/applications/stages/undo"
+# The Undo token lists the moved cards; past this many it would be too long, so a
+# delete of a stage this full has no Undo (never in practice: 2,000 jobs at most).
+STAGE_UNDO_MAX_CARDS = 200
+
+
+def stage_form(request: Request, value: str = "", error: str | None = None) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "applications/_stage_form.html",
+        {"value": value, "error": error, "max_name": MAX_STAGE_NAME},
+    )
+
+
+@router.post("/applications/stages", response_class=HTMLResponse)
+@limiter.limit("60/minute")
+def stage_create(request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm):
+    """The "Add an interview stage" form (htmx). Errors come back as the form (200); a
+    new stage answers with an empty form, a toast and a reloaded board."""
+    name = str(data.get("name", ""))[:200]  # longer is refused by the length rule anyway
+    try:
+        stage = stage_service.create(session, user, name)
+    except stage_service.StageProblem as problem:
+        return stage_form(request, name, problem.message)
+    response = stage_form(request)
+    response.headers.update(
+        page_events(toast=f"{stage.name} added.", **{"close-dialog": "add-stage"})
+    )
+    return response
+
+
+@router.post("/applications/stages/order")
+@limiter.limit("60/minute")
+def stage_order(request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm):
+    """A stage heading was dragged: `ids` are all live stages, left to right. A list
+    that doesn't match (an old screen, another user's id) is 422 and changes nothing."""
+    raw = data.getlist("ids")
+    # Plain text only: a multipart form could send a file here (security review UX1-B, 1).
+    if not 0 < len(raw) <= MAX_STAGES or not all(isinstance(value, str) for value in raw):
+        raise HTTPException(status_code=422)
+    try:
+        ids = [int(value) for value in raw]
+        stage_service.reorder(session, user, ids)
+    except (ValueError, stage_service.BadOrder):
+        raise HTTPException(status_code=422) from None
+    return Response(
+        status_code=204, headers={"HX-Trigger": json.dumps({"applications-changed": True})}
+    )
+
+
+@router.post("/applications/stages/{stage_id}/rename")
+@limiter.limit("60/minute")
+def stage_rename(
+    request: Request, session: DbSession, user: RequiredUser, stage_id: str, data: SubmittedForm
+):
+    """The name typed in the stage's heading. Problems are said in the toast; the board
+    reloads either way, so the heading shows the stored name."""
+    stage = stage_service.get_owned(session, user, stage_id)
+    old_name = stage.name
+    try:
+        stage_service.rename(session, user, stage, str(data.get("name", ""))[:200])
+    except stage_service.StageProblem as problem:
+        return Response(status_code=204, headers=page_events(toast=problem.message))
+    if stage.name == old_name:
+        return Response(
+            status_code=204, headers={"HX-Trigger": json.dumps({"applications-changed": True})}
+        )
+    return Response(status_code=204, headers=page_events(toast=f"Renamed to {stage.name}."))
+
+
+@router.get("/applications/stages/{stage_id}/delete", response_class=HTMLResponse)
+def stage_delete_confirm(request: Request, session: DbSession, user: RequiredUser, stage_id: str):
+    """The delete confirmation, loaded into its modal: where its jobs should go."""
+    stage = stage_service.get_owned(session, user, stage_id)
+    others = [other for other in stage_service.stages(session, user) if other.id != stage.id]
+    if not others:  # the modal closes and the toast says why (app.js, openLoadedDialog)
+        return Response(
+            status_code=204, headers=page_events(toast="Interview keeps at least one stage.")
+        )
+    return templates.TemplateResponse(
+        request,
+        "applications/_stage_delete.html",
+        {
+            "stage": stage,
+            "others": others,
+            "card_count": len(stage_service.cards_in(session, user, stage.id)),
+        },
+    )
+
+
+@router.post("/applications/stages/{stage_id}/delete")
+@limiter.limit("60/minute")
+def stage_delete(
+    request: Request, session: DbSession, user: RequiredUser, stage_id: str, data: SubmittedForm
+):
+    """Delete a stage; its jobs (archived ones too) move to the chosen stage. Toast with
+    Undo, which brings the stage and those jobs back."""
+    stage = stage_service.get_owned(session, user, stage_id)
+    target = stage_service.get_owned(session, user, data["target"]) if data.get("target") else None
+    name = stage.name
+    try:
+        moved, place, target = stage_service.delete(session, user, stage, target)
+    except stage_service.StageProblem as problem:
+        return Response(
+            status_code=204,
+            headers=page_events(toast=problem.message, **{"close-dialog": "delete-stage"}),
+        )
+    toast = f"{name} deleted."
+    if moved:
+        jobs = "1 job" if len(moved) == 1 else f"{len(moved)} jobs"
+        toast = f"{name} deleted. {jobs} moved to {target.name}."
+    token = ""
+    if len(moved) <= STAGE_UNDO_MAX_CARDS:
+        stamp = stage_service.deleted_stamp(stage)
+        token = undo_service.make_stage_token(user, stage.id, target.id, moved, place, stamp)
+    headers = page_events(
+        toast=toast,
+        undo_url=STAGE_UNDO_URL if token else "",
+        undo_token=token,
+        **{"close-dialog": "delete-stage"},
+    )
+    return Response(status_code=204, headers=headers)
+
+
+@router.post("/applications/stages/undo")
+@limiter.limit("60/minute")
+def stage_undo(request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm):
+    """Undo of a stage delete (toast). Refused with a reason if it can't come back."""
+    note = undo_service.read_stage_token(user, str(data.get("token", "")))
+    if note is None:
+        return Response(status_code=204, headers=page_events(toast="Nothing to undo."))
+    try:
+        stage_service.undo_delete(
+            session,
+            user,
+            note["stage_id"],
+            note["target_id"],
+            note["card_ids"],
+            note["place"],
+            note["deleted_at"],
+        )
+    except stage_service.StageProblem as problem:
+        return Response(status_code=204, headers=page_events(toast=problem.message))
+    return Response(status_code=204, headers=page_events(toast="Undone."))
 
 
 # --- Interview modal (D-076) -------------------------------------------------------------

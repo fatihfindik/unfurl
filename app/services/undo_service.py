@@ -161,3 +161,58 @@ def read_learning_token(user: User, token: str) -> tuple[int, bool] | None:
     if type(task_id) is not int or not 0 < task_id <= 2**31 - 1 or type(done) is not bool:
         return None
     return task_id, done
+
+
+# --- Interview stages (D-218): deleting a stage. Its own salt again.
+_STAGE_SALT = "undo-stage"
+
+
+def _stage_serializer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(get_settings().secret_key.get_secret_value(), salt=_STAGE_SALT)
+
+
+def make_stage_token(
+    user: User, stage_id: int, target_id: int, card_ids: list[int], place: int, deleted_at: str
+) -> str:
+    """The deleted stage, the stage its cards went to, those cards, the old place and
+    when it was deleted: Undo only takes back this delete, not a later one of the
+    same stage (security review UX1-B, 2)."""
+    data = {"u": user.id, "s": stage_id, "t": target_id, "c": card_ids, "p": place, "d": deleted_at}
+    return _stage_serializer().dumps(data)
+
+
+def read_stage_token(user: User, token: str) -> dict | None:
+    """{stage_id, target_id, card_ids, place, deleted_at} of a stage token of `user`,
+    or None."""
+    if not token or len(token) > TOKEN_MAX_LENGTH:
+        return None
+    try:
+        data = _stage_serializer().loads(token, max_age=UNDO_SECONDS)
+    except BadSignature:
+        return None
+    if not isinstance(data, dict) or data.get("u") != user.id:
+        return None
+
+    def an_id(value) -> bool:
+        return type(value) is int and 0 < value <= 2**31 - 1
+
+    stage_id, target_id, card_ids, place = (
+        data.get("s"),
+        data.get("t"),
+        data.get("c"),
+        data.get("p"),
+    )
+    if not (an_id(stage_id) and an_id(target_id) and type(place) is int and 0 <= place < 100):
+        return None
+    if not isinstance(card_ids, list) or not all(an_id(card_id) for card_id in card_ids):
+        return None
+    deleted_at = data.get("d")
+    if not isinstance(deleted_at, str) or len(deleted_at) > 40:
+        return None
+    return {
+        "stage_id": stage_id,
+        "target_id": target_id,
+        "card_ids": card_ids,
+        "place": place,
+        "deleted_at": deleted_at,
+    }

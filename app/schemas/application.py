@@ -20,7 +20,7 @@ from app.models.application import (
 from app.models.profile import SHORT_TEXT
 from app.schemas.profile import ProfileForm, check_email_address, check_url
 from app.services import clock
-from app.services.application_service import Filters
+from app.services.application_service import Filters, parse_column
 
 # A new job starts in one of these two columns (the prototype's Status field).
 ADD_JOB_STATUSES = ("saved", "applied")
@@ -197,6 +197,15 @@ class DetailsForm(ProfileForm):
         return check_email_address(value)
 
 
+MAX_MORE = 12  # at most this many columns in "more" (5 statuses with up to 8 stages)
+
+
+def _columns(names) -> tuple[str, ...]:
+    """Column names that have the right shape ("saved", "interview-12"), each once,
+    at most MAX_MORE. A stage that isn't the user's simply matches no column."""
+    return tuple(dict.fromkeys(name for name in names if parse_column(name)))[:MAX_MORE]
+
+
 @dataclass(frozen=True)
 class BoardQuery:
     """What the address of the Applications page asks for, e.g.
@@ -214,7 +223,8 @@ class BoardQuery:
     mode: str = ""
     status: str = ""  # list view only (summary cards, D-070)
     archived: bool = False  # "Show archived"
-    # Board columns that show all their cards instead of the first COLUMN_LIMIT.
+    # Board columns ("saved", "interview-12") that show all their cards instead of
+    # the first COLUMN_LIMIT.
     more: tuple[str, ...] = ()
 
     @classmethod
@@ -239,11 +249,11 @@ class BoardQuery:
             mode=mode if mode in FILTER_MODES else "",
             status=status if view == "list" and status in BOARD_STATUSES else "",
             archived=params.get("archived") == "1",
-            more=tuple(status for status in BOARD_STATUSES if status in asked),
+            more=_columns(asked),
         )
 
-    def with_more(self, status: str) -> "BoardQuery":
-        return replace(self, more=tuple(s for s in BOARD_STATUSES if s in (*self.more, status)))
+    def with_more(self, column: str) -> "BoardQuery":
+        return replace(self, more=_columns([*self.more, column]))
 
     @property
     def filters(self) -> Filters:

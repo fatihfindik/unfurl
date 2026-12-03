@@ -31,7 +31,7 @@ from app.security import (
     login_lockout,
     safe_redirect_path,
 )
-from app.services import application_service, clock
+from app.services import application_service, clock, stage_service
 
 PASSWORD_MIN_LENGTH = 10
 # An upper limit, so nobody can make the server hash a huge text (argon2 is slow on purpose).
@@ -108,6 +108,9 @@ def create_user(
     )
     session.add(user)
     try:
+        session.flush()  # gives the user an id for the first Interview stage
+        # Every account has one Interview stage (D-218), made with the account.
+        stage_service.add_default(session, user)
         session.commit()
     except IntegrityError:
         # Two registrations with the same email at the same moment: the unique

@@ -849,3 +849,11 @@
 - A UI preference the server must know on the first paint goes in a cookie, not `localStorage`: the server reads it and draws the page in the right state, so nothing jumps while loading.
 - A cookie is user input: only the exact value `open` counts, every other value means "closed", so a tampered cookie can't inject HTML.
 - Alpine's `init()` runs before the other directives of the same element, so a component can start from a value the server put in a `data-*` attribute.
+
+## UX1-B — Interview stages on the board (2026-12-03, log written by Claude)
+
+- Keep the rules on one axis: a stage is only a column, the status still drives locks, Next step and Interview prep. Splitting "where the card is drawn" from "what state it is in" kept a big feature from touching every rule.
+- One choke point pays off: every way a card changes column already went through `_place()`, so putting the stage decision there made create, move, archive, restore, the interview modal and Undo correct at once.
+- SQLAlchemy autoflush: after changing an object, the next query may already see the change. Read both lists first, then change, or a moved card is counted twice (a test caught it).
+- A data migration should use `sa.table()` / `sa.select()` instead of raw SQL, so reserved words like `user` are quoted for Postgres too, and it gets its own upgrade/downgrade test with real rows.
+- An independent test pass (test-writer) found what my own tests missed: names of only control characters (NUL would be a 500 on Postgres) and a form without a double-submit guard.

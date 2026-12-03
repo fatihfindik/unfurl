@@ -28,14 +28,14 @@ def test_upgrade_and_downgrade_run_cleanly(alembic_config):
     url = alembic_config.get_main_option("sqlalchemy.url")
 
     command.upgrade(alembic_config, "head")
-    assert current_revision(url) == "0027"
+    assert current_revision(url) == "0028"
 
     command.downgrade(alembic_config, "base")
     assert current_revision(url) is None
 
     # Running the chain again must also work (no leftovers from the downgrade).
     command.upgrade(alembic_config, "head")
-    assert current_revision(url) == "0027"
+    assert current_revision(url) == "0028"
 
 
 def test_models_and_migrations_are_in_sync(alembic_config):
@@ -155,3 +155,54 @@ def test_0027_adds_and_removes_practice_sessions(alembic_config):
     command.downgrade(alembic_config, "0026")
     with create_engine(url).connect() as connection:
         assert "practicesession" not in inspect(connection).get_table_names()
+
+
+def test_0028_puts_interview_cards_into_a_default_stage(alembic_config):
+    # D-218: every user gets one "Interview" stage and their interview cards (archived
+    # ones too) go into it; other cards and users without jobs are fine too.
+    url = alembic_config.get_main_option("sqlalchemy.url")
+    command.upgrade(alembic_config, "0027")
+    engine = create_engine(url)
+    with engine.begin() as connection:
+        for user_id in (1, 2):
+            connection.execute(
+                text(
+                    "INSERT INTO user (id, email, password_hash, full_name, is_verified,"
+                    " privacy_accepted_at, session_version, plan, document_source,"
+                    " created_at, updated_at) VALUES (:id, :email, 'x', 'A', 1, '2026-12-01',"
+                    " 0, 'free', 'unfurl', '2026-12-01', '2026-12-01')"
+                ),
+                {"id": user_id, "email": f"u{user_id}@example.com"},
+            )
+        for row_id, status, archived in [(1, "interview", 0), (2, "interview", 1), (3, "saved", 0)]:
+            connection.execute(
+                text(
+                    "INSERT INTO application (id, user_id, company, job_title, remote_type,"
+                    " source, description_raw, status, position, archived, next_action_manual,"
+                    " last_activity_at, created_at, updated_at) VALUES (:id, 1, 'Acme', 'Dev',"
+                    " 'unknown', 'manual', '', :status, 0, :archived, 0, '2026-12-01',"
+                    " '2026-12-01', '2026-12-01')"
+                ),
+                {"id": row_id, "status": status, "archived": archived},
+            )
+
+    command.upgrade(alembic_config, "0028")
+    with engine.connect() as connection:
+        stages = connection.execute(
+            text("SELECT id, user_id, name, position, deleted_at FROM interviewstage")
+        ).all()
+        assert sorted((s.user_id, s.name, s.position, s.deleted_at) for s in stages) == [
+            (1, "Interview", 0, None),
+            (2, "Interview", 0, None),
+        ]
+        first = next(s.id for s in stages if s.user_id == 1)
+        links = connection.execute(
+            text("SELECT id, interview_stage_id FROM application ORDER BY id")
+        ).all()
+        assert links == [(1, first), (2, first), (3, None)]
+
+    command.downgrade(alembic_config, "0027")
+    inspector = inspect(engine)
+    assert "interviewstage" not in inspector.get_table_names()
+    assert "interview_stage_id" not in {c["name"] for c in inspector.get_columns("application")}
+    engine.dispose()

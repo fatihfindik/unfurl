@@ -29,4 +29,12 @@
   {% call modal("add-job", "Add job") %}
     {% include "applications/_add_job_form.html" %}
   {% endcall %}
+
+  {#- Interview stages (D-218): add one, and the delete confirmation loaded from the server. -#}
+  {% call modal("add-stage", "Add an interview stage") %}
+    {% with value="", error=None, max_name=max_stage_name or 30 %}{% include "applications/_stage_form.html" %}{% endwith %}
+  {% endcall %}
+  {% call modal("delete-stage", "Delete stage") %}
+    <div id="delete-stage-body"></div>
+  {% endcall %}
 {% endblock %}

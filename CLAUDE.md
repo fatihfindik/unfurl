@@ -68,7 +68,7 @@ The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a 
 - [x] M15b Claude Desktop: fit check and document review via MCP (D-209, D-210)
 - [x] M15c Claude Desktop: mock interview practice via MCP (D-211)
 - [x] UX1-A Remember the Rejected column toggle (D-217)
-- [ ] UX1-B Interview stages on the board (D-218)
+- [x] UX1-B Interview stages on the board (D-218)
 - [ ] UX1-C Calendar view in the Learning plan (D-219)
 
 Update this checklist when a milestone is done.
