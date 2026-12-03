@@ -216,3 +216,37 @@ def read_stage_token(user: User, token: str) -> dict | None:
         "place": place,
         "deleted_at": deleted_at,
     }
+
+
+# --- Learning: a task moved to another day (UX1-C, D-219). Its own salt again.
+_RESCHEDULE_SALT = "undo-reschedule"
+
+
+def _reschedule_serializer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(
+        get_settings().secret_key.get_secret_value(), salt=_RESCHEDULE_SALT
+    )
+
+
+def make_reschedule_token(user: User, task_id: int, old: str, new: str) -> str:
+    """The task and its date before and after the move (ISO dates). Undo puts the old
+    date back only while the task still has the new one."""
+    return _reschedule_serializer().dumps({"u": user.id, "t": task_id, "o": old, "n": new})
+
+
+def read_reschedule_token(user: User, token: str) -> tuple[int, str, str] | None:
+    """(task id, old date, new date) of a reschedule token of `user`, or None."""
+    if not token or len(token) > TOKEN_MAX_LENGTH:
+        return None
+    try:
+        data = _reschedule_serializer().loads(token, max_age=UNDO_SECONDS)
+    except BadSignature:
+        return None
+    if not isinstance(data, dict) or data.get("u") != user.id:
+        return None
+    task_id, old, new = data.get("t"), data.get("o"), data.get("n")
+    if type(task_id) is not int or not 0 < task_id <= 2**31 - 1:
+        return None
+    if not (isinstance(old, str) and isinstance(new, str) and len(old) == len(new) == 10):
+        return None
+    return task_id, old, new

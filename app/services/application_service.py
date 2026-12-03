@@ -1458,18 +1458,25 @@ class Attention:
     tag: str  # "Overdue", "Due today", "Offer", "Interview", "Follow up", "Waiting"
 
 
+def _jobs_on_board(session: Session, user: User) -> list[Application]:
+    """The user's jobs on the board (not archived): the ones that can have a next step."""
+    return list(
+        session.exec(
+            select(Application).where(
+                Application.user_id == user.id,
+                col(Application.status).in_(BOARD_STATUSES),
+                col(Application.archived).is_(False),
+            )
+        )
+    )
+
+
 def needs_attention(session: Session, user: User, now: dt.datetime) -> list[Attention]:
     """The user's jobs whose next step is due today or overdue, most urgent first
     (SPEC §6.3): deadlines and offers → interviews → follow-ups → waiting saved jobs;
     in each group the oldest date first. Snoozed and archived jobs are left out.
     Worked out in Python: at most 2,000 jobs, the next step is computed (D-073)."""
-    jobs = session.exec(
-        select(Application).where(
-            Application.user_id == user.id,
-            col(Application.status).in_(BOARD_STATUSES),
-            col(Application.archived).is_(False),
-        )
-    )
+    jobs = _jobs_on_board(session, user)
     today = clock.local(now).date()
     items = []
     for job in jobs:
@@ -1481,6 +1488,38 @@ def needs_attention(session: Session, user: User, now: dt.datetime) -> list[Atte
         items.append(Attention(job, step, *_attention_group(step, today)))
     items.sort(key=lambda item: (item.group, as_utc(item.step.at), item.application.id))
     return items
+
+
+@dataclass
+class CalendarStep:
+    """A job's next step on a day of the Learning calendar (UX1-C, D-219)."""
+
+    application: Application
+    step: object  # next_step_service.NextStep
+    day: dt.date  # in the user's time zone
+    time: str | None  # "14:00", or None for a step without a time ("all day")
+
+
+def steps_between(
+    session: Session, user: User, start: dt.date, end: dt.date, now: dt.datetime
+) -> list[CalendarStep]:
+    """The next steps (interviews, follow-ups, apply-by…) of the user's jobs that fall
+    between `start` and `end`, for the Learning calendar. One per job, the same step
+    the job's card shows (an interview is a next step too, so it is never twice).
+    Steps without a date are left out; a snooze only hides a job from Needs
+    attention, so snoozed jobs are still here."""
+    found = []
+    for job in _jobs_on_board(session, user):
+        step = next_step_text.next_step(job, now)
+        if step is None or step.at is None:
+            continue
+        moment = clock.local(step.at)
+        if not start <= moment.date() <= end:
+            continue
+        time = None if clock.is_start_of_day(step.at) else moment.strftime("%H:%M")
+        found.append(CalendarStep(job, step, moment.date(), time))
+    found.sort(key=lambda item: (item.day, item.time or "99:99", item.application.id))
+    return found
 
 
 def _attention_group(step, today: dt.date) -> tuple[int, str]:
