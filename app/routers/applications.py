@@ -925,7 +925,7 @@ def application_status(
 STAGE_UNDO_URL = "/applications/stages/undo"
 # The Undo token lists the moved cards; past this many it would be too long, so a
 # delete of a stage this full has no Undo (never in practice: 2,000 jobs at most).
-STAGE_UNDO_MAX_CARDS = 300
+STAGE_UNDO_MAX_CARDS = 200
 
 
 def stage_form(request: Request, value: str = "", error: str | None = None) -> HTMLResponse:
@@ -959,7 +959,8 @@ def stage_order(request: Request, session: DbSession, user: RequiredUser, data: 
     """A stage heading was dragged: `ids` are all live stages, left to right. A list
     that doesn't match (an old screen, another user's id) is 422 and changes nothing."""
     raw = data.getlist("ids")
-    if not 0 < len(raw) <= MAX_STAGES:
+    # Plain text only: a multipart form could send a file here (security review UX1-B, 1).
+    if not 0 < len(raw) <= MAX_STAGES or not all(isinstance(value, str) for value in raw):
         raise HTTPException(status_code=422)
     try:
         ids = [int(value) for value in raw]
@@ -1034,7 +1035,8 @@ def stage_delete(
         toast = f"{name} deleted. {jobs} moved to {target.name}."
     token = ""
     if len(moved) <= STAGE_UNDO_MAX_CARDS:
-        token = undo_service.make_stage_token(user, stage.id, target.id, moved, place)
+        stamp = stage_service.deleted_stamp(stage)
+        token = undo_service.make_stage_token(user, stage.id, target.id, moved, place, stamp)
     headers = page_events(
         toast=toast,
         undo_url=STAGE_UNDO_URL if token else "",
@@ -1059,6 +1061,7 @@ def stage_undo(request: Request, session: DbSession, user: RequiredUser, data: S
             note["target_id"],
             note["card_ids"],
             note["place"],
+            note["deleted_at"],
         )
     except stage_service.StageProblem as problem:
         return Response(status_code=204, headers=page_events(toast=problem.message))

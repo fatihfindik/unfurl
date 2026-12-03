@@ -172,15 +172,18 @@ def _stage_serializer() -> URLSafeTimedSerializer:
 
 
 def make_stage_token(
-    user: User, stage_id: int, target_id: int, card_ids: list[int], place: int
+    user: User, stage_id: int, target_id: int, card_ids: list[int], place: int, deleted_at: str
 ) -> str:
-    """The deleted stage, the stage its cards went to, those cards and the old place."""
-    data = {"u": user.id, "s": stage_id, "t": target_id, "c": card_ids, "p": place}
+    """The deleted stage, the stage its cards went to, those cards, the old place and
+    when it was deleted: Undo only takes back this delete, not a later one of the
+    same stage (security review UX1-B, 2)."""
+    data = {"u": user.id, "s": stage_id, "t": target_id, "c": card_ids, "p": place, "d": deleted_at}
     return _stage_serializer().dumps(data)
 
 
 def read_stage_token(user: User, token: str) -> dict | None:
-    """{stage_id, target_id, card_ids, place} of a stage token of `user`, or None."""
+    """{stage_id, target_id, card_ids, place, deleted_at} of a stage token of `user`,
+    or None."""
     if not token or len(token) > TOKEN_MAX_LENGTH:
         return None
     try:
@@ -203,4 +206,13 @@ def read_stage_token(user: User, token: str) -> dict | None:
         return None
     if not isinstance(card_ids, list) or not all(an_id(card_id) for card_id in card_ids):
         return None
-    return {"stage_id": stage_id, "target_id": target_id, "card_ids": card_ids, "place": place}
+    deleted_at = data.get("d")
+    if not isinstance(deleted_at, str) or len(deleted_at) > 40:
+        return None
+    return {
+        "stage_id": stage_id,
+        "target_id": target_id,
+        "card_ids": card_ids,
+        "place": place,
+        "deleted_at": deleted_at,
+    }

@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from sqlmodel import Session, col, select
 
 from app.models import Application, InterviewStage, User
-from app.models.base import utcnow
+from app.models.base import as_utc, utcnow
 from app.models.interview_stage import DEFAULT_STAGE_NAME, MAX_STAGE_NAME, MAX_STAGES
 
 MAX_ID = 2**31 - 1  # a database id (Postgres integer)
@@ -144,6 +144,7 @@ def create(session: Session, user: User, name: str) -> InterviewStage:
         user_id=user.id, name=_clean_name(session, user, name), position=len(live)
     )
     session.add(stage)
+    _purge(session, user)  # also here, so deleted rows never pile up (security review)
     session.commit()
     session.refresh(stage)
     return stage
@@ -228,8 +229,19 @@ def delete(
     return [card.id for card in moving], old_place, target
 
 
+def deleted_stamp(stage: InterviewStage) -> str:
+    """When the stage was deleted, as text for the Undo token."""
+    return as_utc(stage.deleted_at).isoformat() if stage.deleted_at else ""
+
+
 def undo_delete(
-    session: Session, user: User, stage_id: int, target_id: int, card_ids: list[int], place: int
+    session: Session,
+    user: User,
+    stage_id: int,
+    target_id: int,
+    card_ids: list[int],
+    place: int,
+    deleted_at: str | None = None,
 ) -> InterviewStage:
     """Bring a deleted stage back at its old place, with the cards that are still where
     the delete put them. Refused (StageProblem) if it is no longer deleted, the board
@@ -244,7 +256,9 @@ def undo_delete(
             col(InterviewStage.deleted_at).is_not(None),
         )
     ).first()
-    if stage is None:
+    # Only this delete: if the stage came back and was deleted again, an older token
+    # no longer fits (`deleted_at` differs).
+    if stage is None or (deleted_at is not None and deleted_stamp(stage) != deleted_at):
         raise StageProblem("Nothing to undo.")
     live = stages(session, user)
     if len(live) >= MAX_STAGES:

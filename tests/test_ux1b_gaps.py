@@ -239,7 +239,8 @@ def test_another_users_stage_token_is_nothing_to_undo(auth_client, session, user
     theirs = stage_service.create(session, other, "Their round")
     card = job(session, other, "Acme", status="interview", stage_id=theirs.id)
     moved, place, _ = stage_service.delete(session, other, theirs, first)
-    token = undo_service.make_stage_token(other, theirs.id, first.id, moved, place)
+    stamp = stage_service.deleted_stamp(theirs)
+    token = undo_service.make_stage_token(other, theirs.id, first.id, moved, place, stamp)
 
     response = send(auth_client, "POST", "/applications/stages/undo", token=token)
 
@@ -382,7 +383,9 @@ def test_undo_with_another_users_card_ids_leaves_those_cards(auth_client, sessio
     their_card = job(session, other, "Theirs", status="interview")
     their_stage = their_card.interview_stage_id
     moved, place, _ = stage_service.delete(session, user, mine, mine_first)
+    stamp = stage_service.deleted_stamp(mine)
     data = {"u": user.id, "s": mine.id, "t": their_stage, "c": [their_card.id], "p": place}
+    data["d"] = stamp
 
     response = send(auth_client, "POST", "/applications/stages/undo", token=stage_token(data))
 
@@ -597,3 +600,35 @@ def test_the_stage_endpoints_are_rate_limited(auth_client, session, user, stages
         assert answers[-2].status_code == 204, name
         assert answers[-1].status_code == 429, name
     assert adds[-2].status_code == 200 and adds[-1].status_code == 429
+
+
+def test_an_older_token_cant_undo_a_later_delete_of_the_same_stage(auth_client, session, user):
+    # Security review UX1-B, 2: delete, undo, delete again: the first token is spent.
+    first = stage_service.stages(session, user)[0]
+    hr = stage_service.create(session, user, "HR interview")
+    deleted = send(
+        auth_client, "POST", f"/applications/stages/{hr.id}/delete", target=str(first.id)
+    )
+    old_token = json.loads(deleted.headers["HX-Trigger"])["toast"]["undo_token"]
+    assert (
+        toast(send(auth_client, "POST", "/applications/stages/undo", token=old_token)) == "Undone."
+    )
+    send(auth_client, "POST", f"/applications/stages/{hr.id}/delete", target=str(first.id))
+
+    again = send(auth_client, "POST", "/applications/stages/undo", token=old_token)
+
+    assert toast(again) == "Nothing to undo."
+    session.refresh(hr)
+    assert hr.deleted_at is not None
+
+
+def test_a_file_in_the_order_form_is_422(auth_client, session, user):
+    first = stage_service.stages(session, user)[0]
+
+    response = auth_client.post(
+        "/applications/stages/order",
+        files={"ids": ("ids.txt", str(first.id).encode())},
+        headers={"HX-Request": "true", "X-CSRF-Token": csrf_token(auth_client)},
+    )
+
+    assert response.status_code == 422
