@@ -470,6 +470,32 @@ function initCalendar(root) {
   });
 }
 
+// After a change (archive, move, undo) the region reloads itself from the server
+// ("applications-changed"). The new HTML would start every column at its top, so
+// a card archived at the end of a long column sent you back to its first card
+// (Fatih). Keep where each column, and the board sideways, was scrolled to.
+// Only for that reload: a filter or another page starts at the top as before.
+let boardScroll = null;
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const region = event.detail.target;
+  if (region.id !== "applications-region" || event.detail.elt !== region) return;
+  boardScroll = { lists: {}, x: region.querySelector("[data-board-scroll]")?.scrollLeft || 0 };
+  region.querySelectorAll("[data-board-list]").forEach((list) => {
+    boardScroll.lists[list.id] = list.scrollTop;
+  });
+});
+document.addEventListener("htmx:afterSettle", () => {
+  if (!boardScroll) return;
+  const region = document.getElementById("applications-region");
+  const board = region?.querySelector("[data-board-scroll]");
+  if (board) board.scrollLeft = boardScroll.x;
+  Object.entries(boardScroll.lists).forEach(([id, top]) => {
+    const list = document.getElementById(id);
+    if (list) list.scrollTop = top;
+  });
+  boardScroll = null;
+});
+
 // htmx.onLoad runs for the first page and for every piece of HTML htmx puts in,
 // so lists that come back after a save or a move get drag and drop again.
 htmx.onLoad(initSortable);

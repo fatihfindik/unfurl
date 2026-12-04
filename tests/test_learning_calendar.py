@@ -294,7 +294,10 @@ def test_the_goal_filter_narrows_the_calendar(auth_client, session, user):
     assert "Joins" in html and "Backprop" not in html
 
 
-def test_job_steps_show_and_hide(auth_client, session, user):
+def test_job_steps_show_and_hide(auth_client, session, user, monkeypatch):
+    # The page asks the clock which step comes next: after 14:00 on the day it is
+    # "Send thank-you note", not the interview. So "now" is that morning.
+    monkeypatch.setattr(clock, "now", lambda: clock.to_utc(dt.date(2026, 12, 4), dt.time(8, 0)))
     goal(session, user)
     at = clock.to_utc(dt.date(2026, 12, 4), dt.time(14, 0))
     job(session, user, "Adyen", status="interview", interview_at=at)
