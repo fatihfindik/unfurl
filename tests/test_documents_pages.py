@@ -193,12 +193,17 @@ def test_deleting_from_the_list_reloads_it(auth_client, session, user):
 
 
 @pytest.mark.parametrize("url", ["/documents", "/profile", "/learning"])
-def test_pages_are_left_aligned_with_a_max_width(auth_client, url):
-    # Left-aligned, not centred (Fatih, 2026-11-15); the width limit stays.
+def test_pages_use_the_whole_width_and_are_not_centred(auth_client, url):
+    # As wide as the window (D-220); not centred (Fatih, 2026-11-15).
     page = auth_client.get(url).text
 
-    assert "max-w-[1240px]" in page
+    assert "max-w-[1240px]" not in page and "max-w-[1600px]" not in page
     assert "mx-auto w-full" not in page
+
+
+def test_settings_forms_keep_their_narrow_width(auth_client):
+    # A form field as wide as a big screen is hard to read (D-220).
+    assert "max-w-[720px]" in auth_client.get("/settings").text
 
 
 def test_the_board_page_uses_the_whole_width(auth_client):

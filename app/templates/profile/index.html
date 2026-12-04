@@ -12,7 +12,7 @@
        back_url="/documents",
        back_label="Documents",
      ) }}
-  {#- At most 1240px wide (page_width), so the page does not stretch on wide screens. -#}
+  {#- As wide as the window (page_width, D-220); the side column stays 320px. -#}
   <div class="grid w-full {{ page_width() }} gap-5 px-4 pt-5 pb-8 md:px-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
     <div class="flex min-w-0 flex-col gap-5">
       {% include "profile/_personal.html" %}
