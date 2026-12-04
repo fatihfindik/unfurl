@@ -306,6 +306,8 @@ def test_job_steps_show_and_hide(auth_client, session, user):
     # The chip opens the job; it is a link, so a click on it doesn't choose the day.
     adyen = re.search(r'<a href="(/applications/\d+)" title="14:00 · Adyen', shown.text)
     assert adyen is not None
+    # One line, cut with "…" when it doesn't fit, also in the wide Week chips.
+    assert '<span class="min-w-0 truncate">Adyen</span>' in shown.text
     assert "Adyen" not in hidden.text
     assert cookie(hidden, "learning_steps") == "off"
 
