@@ -158,6 +158,18 @@ def test_logged_out_visitors_go_to_login(client):
 # --- Dragging, "Show more" and the closed Rejected column (SPEC §6.7) ------------------
 
 
+def test_the_board_keeps_its_scroll_when_it_reloads_after_a_change(auth_client, session, user):
+    # Archiving the last card of a long column sent you back to its top (Fatih):
+    # app.js keeps each list's scroll (by its id) and the sideways one (data-board-scroll).
+    add(session, user)
+
+    html = auth_client.get("/").text
+    script = auth_client.get("/static/js/app.js").text
+
+    assert "data-board-scroll" in html and 'id="board-list-saved"' in html
+    assert '"[data-board-scroll]"' in script and "boardScroll.lists[list.id]" in script
+
+
 def test_every_column_is_a_drop_list_and_cards_carry_their_id(auth_client, session, user):
     job = add(session, user)
 
