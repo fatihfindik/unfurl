@@ -652,6 +652,16 @@ document.addEventListener("close-dialog", (event) => {
 // - A click on the dark backdrop closes it. The dialog's content is wrapped in a
 //   div that fills it, so only a backdrop click has the <dialog> itself as target.
 // Esc, focus handling and the close button (<form method="dialog">) are built into the browser.
+//
+// A drag that starts inside the dialog and ends on the backdrop (e.g. selecting a long
+// input's text with the mouse) also fires a click whose target is the <dialog>, because
+// the browser uses the common ancestor. So we remember where the press started and only
+// close when both the press and the release were on the backdrop.
+let pressStartedOnBackdrop = false;
+document.addEventListener("pointerdown", (event) => {
+  pressStartedOnBackdrop = event.target instanceof HTMLDialogElement;
+});
+
 document.addEventListener("click", (event) => {
   const opener = event.target.closest("[data-dialog-open]");
   if (opener) {
@@ -666,7 +676,7 @@ document.addEventListener("click", (event) => {
     event.target.closest("dialog")?.close();
     return;
   }
-  if (event.target instanceof HTMLDialogElement && event.target.open) {
+  if (event.target instanceof HTMLDialogElement && event.target.open && pressStartedOnBackdrop) {
     event.target.close();
   }
 });
