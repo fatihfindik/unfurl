@@ -6,7 +6,7 @@
 # Images are pinned by tag and digest (D-143): the tag says which version it is,
 # the digest (sha256) makes Docker use exactly that image. Dependabot updates both.
 
-# uv binary, pinned to the same version used locally (and in ci.yml: keep in sync).
+# uv binary, pinned to the same version used locally; ci.yml reads it from here (D-222).
 FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # Python 3.12 (SPEC §3), the base of both stages below.

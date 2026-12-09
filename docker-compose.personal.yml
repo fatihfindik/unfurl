@@ -16,7 +16,7 @@ name: ${UNFURL_PROJECT:-unfurl-personal}
 
 services:
   db:
-    # Same image as docker-compose.yml and ci.yml (D-143).
+    # Same image as docker-compose.yml (D-143); CI checks they match (D-222).
     image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     # Named after the volume, not the -p project: a second database on the same data
     # (a hand-typed `-p other` without UNFURL_PROJECT) can't start, the name is taken.
