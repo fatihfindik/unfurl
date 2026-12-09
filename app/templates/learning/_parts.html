@@ -5,21 +5,27 @@
     the number of entries. -#}
 {% from "components/icons.html" import icon %}
 
+{#- Eight clearly different hues, ordered so neighbouring goals get far-apart colors
+    (D-096 update): blue, orange, green, pink, purple, yellow, teal, red. -#}
 {%- set goal_badge_classes = [
   "bg-blue-bg text-blue-text",
-  "bg-amber-bg text-amber-text",
-  "bg-purple-bg text-purple-text",
+  "bg-orange-bg text-orange-text",
   "bg-green-bg text-green-text",
+  "bg-pink-bg text-pink-text",
+  "bg-purple-bg text-purple-text",
+  "bg-yellow-bg text-yellow-text",
+  "bg-teal-bg text-teal-text",
   "bg-red-bg text-red-text",
-  "bg-accent-bg text-accent-text",
 ] -%}
 {%- set goal_dot_classes = [
   "bg-[#2563EB]",
-  "bg-[#F79009]",
-  "bg-[#7C3AED]",
+  "bg-[#EA580C]",
   "bg-[#079455]",
+  "bg-[#DB2777]",
+  "bg-[#7C3AED]",
+  "bg-[#CA8A04]",
+  "bg-[#0D9488]",
   "bg-[#D92D20]",
-  "bg-[#4F46E5]",
 ] -%}
 
 {% macro goal_badge(title, color) -%}

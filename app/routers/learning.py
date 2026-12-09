@@ -59,7 +59,7 @@ VIEW_TITLES = {
     "done": "Done",
 }
 DAY_NAMES = dict(zip(WEEKDAYS, ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), strict=True))
-GOAL_COLORS = 6  # app/templates/learning/_parts.html has one class pair per color (D-096)
+GOAL_COLORS = 8  # app/templates/learning/_parts.html has one class pair per color (D-096)
 
 
 def duration_text(minutes: int) -> str:

@@ -527,6 +527,7 @@ Kaynak: M10 Design fazı, plan-reviewer; Fatih onayladı (2026-11-17).
 Kaynak: M10 Design fazı, plan-reviewer; Fatih plan onayıyla onayladı (2026-11-17).
 - **Karar:** `progress_pct` saklanmaz: kaynakta `units_total` varsa `units_done/units_total`, yoksa tamamlanan/tüm görevler, görev yoksa 0. Hedef rengi saklanmaz, hedeflerin sırasına göre 6 renklik sabit paletten gelir. All tasks grupları: Overdue, This week (bugün … Pazar), Next week, Later; boş grup gösterilmez. Tamamlananlar her sekmenin altında daraltılmış "Done (n)" bölümünde: Today ve Next 7 days'te o tarih aralığındakiler, Catch-up'ta bugün tamamlanan eski görevler, All tasks'ta son 30 gün. Today: bugün; Next 7 days: bugün … +6; Catch-up: geçmiş ve açık.
 - **Güncelleme (D-187, #103):** Done artık ayrı bir sekme ve bitmiş görevlerin hepsini gösterir; sekmelerin altındaki Done bölümleri ve 30 gün sınırı kalktı.
+- **Güncelleme (D-221):** palet 8 renk.
 
 ### D-097 · Elle test uygulamanın sonunda
 Kaynak: Fatih, 2026-11-18 (sohbet: "elle testi uygulama bitince yapıcam").
@@ -1231,3 +1232,8 @@ Kaynak: `docs/plans/M15.md`, prototip (https://claude.ai/artifact/CBJA6mGR8ZXAPc
 - **Karar (Fatih, 2026-12-04):** bütün sayfalar pencere kadar geniş (board gibi); `page_width` artık sınır koymaz ama sayfa genişliğinin tek yeri olarak kalır. Learning, Documents, Profile, Canva belgeleri ve editörler etkilenir. Sola yaslı kalır (D-050). Settings formları (720 px) ve yasal sayfalar dar kalır: ekran boyu bir form alanı ya da metin satırı okunmaz.
 - **Gerekçe:** büyük ekranda 1240 px'lik sayfa ekranın yarısını boş bırakıyordu (Fatih'in ekran görüntüsü, Learning). İleride sağa bir sütun gerekirse Profile'daki ızgara kalıbı (`lg:grid-cols-[minmax(0,1fr)_320px]`) kullanılır; içerik ona yer açar.
 - **Alternatifler:** daha geniş bir sınır (ör. 1600 px; yine çok büyük ekranlarda boşluk kalır); ortalamak (D-050'de denendi, Fatih beğenmedi).
+
+### D-221 · Hedef renkleri: 8 ayrı ton
+- **Karar (Fatih, 2026-12-09):** hedef paleti 6'dan 8 renge çıkar ve her renk ayrı bir ton olur, sırayla: mavi, turuncu, yeşil, pembe, mor, sarı, camgöbeği, kırmızı. İndigo çıkar. Renk yine saklanmaz, sıraya göre gelir (D-096). Yeni tonların değişkenleri prototipte olmadığından `input.css`'te tema bloklarından ayrı bir blokta durur (`test_static` tema bloklarını prototiple birebir karşılaştırır).
+- **Gerekçe:** eski palette indigo hem maviye hem mora yakındı ve 7. hedef yine mavi oluyordu; Fatih'in 7 hedefinde 3 mavi, 2 mor görünüyordu. Fatih 8'den fazla hedef beklemiyor. Onaylı prototip: https://claude.ai/artifact/Hi1TM53771n6XuEcqjqDUa
+- **Alternatifler:** 10 renk (kahverengi, gri koyu temada ayrılmıyor); rengi kullanıcının seçmesi (saklanan alan + migration; şimdilik gereksiz).
