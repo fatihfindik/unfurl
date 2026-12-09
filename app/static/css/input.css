@@ -167,6 +167,48 @@
 }
 
 /* ------------------------------------------------------------------------
+   Extra Learning goal colors (D-096 update). They are not in the
+   prototype, so they live here and not in the theme blocks above, which
+   tests/test_static.py compares with the prototype. Same pattern: light
+   values by default, dark values for theme-dark and a dark "System".
+   ------------------------------------------------------------------------ */
+
+:where(html) {
+  --orange-text: #C2410C;
+  --orange-bg: #FFF4ED;
+  --pink-text: #BE185D;
+  --pink-bg: #FDF2F8;
+  --yellow-text: #854D0E;
+  --yellow-bg: #FEF9C3;
+  --teal-text: #0F766E;
+  --teal-bg: #E6FBF7;
+}
+
+html.theme-dark {
+  --orange-text: #FDBA74;
+  --orange-bg: rgba(249,115,22,0.2);
+  --pink-text: #F9A8D4;
+  --pink-bg: rgba(236,72,153,0.2);
+  --yellow-text: #FDE047;
+  --yellow-bg: rgba(234,179,8,0.18);
+  --teal-text: #5EEAD4;
+  --teal-bg: rgba(20,184,166,0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  html.theme-system {
+    --orange-text: #FDBA74;
+    --orange-bg: rgba(249,115,22,0.2);
+    --pink-text: #F9A8D4;
+    --pink-bg: rgba(236,72,153,0.2);
+    --yellow-text: #FDE047;
+    --yellow-bg: rgba(234,179,8,0.18);
+    --teal-text: #5EEAD4;
+    --teal-bg: rgba(20,184,166,0.18);
+  }
+}
+
+/* ------------------------------------------------------------------------
    Tailwind tokens. "inline" keeps the var(...) reference, so a class like
    bg-surface changes colour when the theme class on <html> changes —
    no dark: prefixes needed. Examples: bg-surface, text-text-2, border-border.
@@ -201,6 +243,14 @@
   --color-red-bg: var(--red-bg);
   --color-amber-text: var(--amber-text);
   --color-amber-bg: var(--amber-bg);
+  --color-orange-text: var(--orange-text);
+  --color-orange-bg: var(--orange-bg);
+  --color-pink-text: var(--pink-text);
+  --color-pink-bg: var(--pink-bg);
+  --color-yellow-text: var(--yellow-text);
+  --color-yellow-bg: var(--yellow-bg);
+  --color-teal-text: var(--teal-text);
+  --color-teal-bg: var(--teal-bg);
 
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;

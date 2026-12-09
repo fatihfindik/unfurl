@@ -211,14 +211,16 @@ def test_goal_with_a_resource(auth_client, session, user):
 
 
 def test_goals_get_colors_in_order(auth_client, session, user):
-    for number in range(7):
+    for number in range(9):
         add_goal(session, user, title=f"Goal {number}")
 
     html = auth_client.get("/learning").text
 
     dots = re.findall(r'rounded-full (bg-\[#[0-9A-F]{6}\])"></span>', html)
-    assert len(dots) == 7
-    assert dots[0] == dots[6] and dots[0] != dots[1]
+    assert len(dots) == 9
+    # Eight different colors (D-221), then the palette starts again.
+    assert len(set(dots[:8])) == 8
+    assert dots[8] == dots[0]
 
 
 def test_user_text_is_escaped(auth_client, session, user):
