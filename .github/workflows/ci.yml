@@ -17,11 +17,38 @@ permissions:
   contents: read
 
 jobs:
+  # Reads the pinned uv version and Postgres image from the Dockerfile and
+  # docker-compose.yml, so the jobs below use the same ones and Dependabot only
+  # has to update those two files (D-222). A service container starts before any
+  # step runs, so the Postgres image has to come from another job's output.
+  pins:
+    runs-on: ubuntu-latest
+    outputs:
+      uv: ${{ steps.read.outputs.uv }}
+      postgres: ${{ steps.read.outputs.postgres }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read pinned versions
+        id: read
+        run: |
+          uv=$(grep -oE 'astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+@' Dockerfile | cut -d: -f2 | tr -d @ | head -1)
+          pg=$(grep -oE 'postgres:[0-9.]+@sha256:[0-9a-f]{64}' docker-compose.yml | head -1)
+          test -n "$uv" || { echo "uv version not found in Dockerfile"; exit 1; }
+          test -n "$pg" || { echo "postgres image not found in docker-compose.yml"; exit 1; }
+          grep -qF "image: $pg" docker-compose.personal.yml || { echo "docker-compose.personal.yml postgres image is not $pg"; exit 1; }
+          echo "uv $uv, $pg"
+          echo "uv=$uv" >> "$GITHUB_OUTPUT"
+          echo "postgres=$pg" >> "$GITHUB_OUTPUT"
+
   lint-test:
     # Runs on every push. For pull requests only when they come from a fork:
     # a PR from a branch of this repo was already tested by its push, and that
     # result shows on the PR because it is the same commit.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: pins
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +59,7 @@ jobs:
       # Dependabot updates the SHA and the version comment.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.13"
+          version: ${{ needs.pins.outputs.uv }}
           enable-cache: true
 
       # Pango for WeasyPrint: the CV PDF tests render real PDFs (D-051).
@@ -59,11 +86,12 @@ jobs:
     # Only for pull requests to main: tests/test_postgres.py on a real PostgreSQL 16
     # (cascades, SELECT ... FOR UPDATE, races), which SQLite can't show.
     if: github.event_name == 'pull_request'
+    needs: pins
     runs-on: ubuntu-latest
     services:
       postgres:
-        # The same image as docker-compose.yml (the docker job checks it, D-143).
-        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        # The same image as docker-compose.yml (read by the pins job, D-222).
+        image: ${{ needs.pins.outputs.postgres }}
         env:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: unfurl_test
@@ -83,7 +111,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.13"
+          version: ${{ needs.pins.outputs.uv }}
           enable-cache: true
 
       # The app imports WeasyPrint, which needs Pango.
@@ -111,15 +139,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # Dependabot updates docker-compose.yml and the Dockerfile, not this file:
-      # fail until ci.yml uses the same Postgres image and uv version (D-143).
-      - name: Pinned versions match ci.yml
-        run: |
-          pg=$(grep -oE 'postgres:[^ ]+@sha256:[0-9a-f]+' docker-compose.yml)
-          grep -qF "image: $pg" .github/workflows/ci.yml || { echo "ci.yml postgres image is not $pg"; exit 1; }
-          uv=$(grep -oE 'astral-sh/uv:[0-9.]+' Dockerfile | cut -d: -f2)
-          test "$(grep -cF "version: \"$uv\"" .github/workflows/ci.yml)" -eq 2 || { echo "ci.yml uv version is not $uv"; exit 1; }
 
       - name: Create .env from the example
         run: cp .env.example .env

@@ -5,7 +5,7 @@
 
 services:
   db:
-    # Tag and digest (D-143); ci.yml uses the same image.
+    # Tag and digest (D-143); ci.yml reads the image from here (D-222).
     image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}

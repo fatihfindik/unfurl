@@ -1,8 +1,8 @@
 # Dependabot opens pull requests when a pinned Action or image has a new version
 # (D-143). Python 3.12 and PostgreSQL 16 are fixed in SPEC §3, so only their patch
 # and digest updates come here; a new minor/major version is a SPEC change.
-# After an update of the uv image or Postgres, update ci.yml too (the CI docker
-# job fails until it matches).
+# ci.yml reads the uv version and the Postgres image from the Dockerfile and
+# docker-compose.yml (D-222), so these updates need no change in ci.yml.
 version: 2
 updates:
   - package-ecosystem: github-actions

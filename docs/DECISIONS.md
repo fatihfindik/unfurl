@@ -26,7 +26,7 @@ Kaynak: `docs/plans/M0.md` §12 (açık sorular, Fatih onayı) ve Build sırası
   | Ne | Sürüm | Nerede sabit |
   |---|---|---|
   | Python | 3.12 | `.python-version`, `requires-python` |
-  | uv | 0.13.13 (Dependabot günceller, D-143) | Dockerfile, CI |
+  | uv | 0.13.13 (Dependabot günceller, D-143) | Dockerfile (CI buradan okur, D-222) |
   | Tailwind CLI | v4.3.5 | `scripts/build_css.sh` |
   | htmx | 2.0.11 | `app/static/js/htmx.min.js` başlığı (+ sha256) |
   | @alpinejs/csp | 3.17.5 | `app/static/js/alpine.min.js` başlığı (+ sha256) |
@@ -784,6 +784,7 @@ Kaynak: #5 (M0 test-writer), `docs/plans/T5.md`, plan-reviewer. **Claude karar v
 ### D-143 · Action'lar SHA'ya, Docker image'ları digest'e; Dependabot
 Kaynak: #3 (M0 güvenlik incelemesi #5, #6), `docs/plans/T3.md`, plan-reviewer. **Claude karar verdi** (2026-11-20, Fatih'in onayını bekliyor). D-003'ün Action ve image satırlarının yerine geçer.
 - **Karar:** `ci.yml`'deki Action'lar tam commit SHA'sı + `# vX.Y.Z` yorumuyla. Image'lar `tag@sha256:<multi-arch index digest>` ile (Dockerfile: python ve uv; docker-compose ve CI: postgres). Dockerfile'da `ARG PYTHON_IMAGE` yerine `base` stage'i. `.github/dependabot.yml`: `github-actions`, `docker`, `docker-compose`; haftalık, 7 gün cooldown, `build(deps)` commit'leri. Python'un minor/major ve Postgres'in major güncellemeleri `ignore`'da: SPEC §3 sürümleri (Python 3.12, PostgreSQL 16) bot PR'ıyla değişmez. CI'daki postgres image'ı ve uv sürümü Dependabot'un dışında: CI'ın `docker` job'ı bunların compose/Dockerfile ile aynı olduğunu kontrol eder; bir Dependabot PR'ından sonra ci.yml elle güncellenir.
+- **Güncelleme (D-222):** CI artık uv sürümünü ve postgres image'ını Dockerfile ve docker-compose.yml'den okur; elle güncelleme ve eşleşme kontrolü kalktı.
 - **Gerekçe:** Tag'ler başka koda taşınabilir; SHA ve digest değişmez, build birebir tekrarlanır. Dependabot sabitlenmiş sürümleri güncel tutar.
 - **Alternatifler:** Tag'lerde kalmak; digest'i tag'siz yazmak (okunmaz); Renovate (ayrı GitHub App, daha fazla ayar).
 
@@ -1237,3 +1238,8 @@ Kaynak: `docs/plans/M15.md`, prototip (https://claude.ai/artifact/CBJA6mGR8ZXAPc
 - **Karar (Fatih, 2026-12-09):** hedef paleti 6'dan 8 renge çıkar ve her renk ayrı bir ton olur, sırayla: mavi, turuncu, yeşil, pembe, mor, sarı, camgöbeği, kırmızı. İndigo çıkar. Renk yine saklanmaz, sıraya göre gelir (D-096). Yeni tonların değişkenleri prototipte olmadığından `input.css`'te tema bloklarından ayrı bir blokta durur (`test_static` tema bloklarını prototiple birebir karşılaştırır).
 - **Gerekçe:** eski palette indigo hem maviye hem mora yakındı ve 7. hedef yine mavi oluyordu; Fatih'in 7 hedefinde 3 mavi, 2 mor görünüyordu. Fatih 8'den fazla hedef beklemiyor. Onaylı prototip: https://claude.ai/artifact/Hi1TM53771n6XuEcqjqDUa
 - **Alternatifler:** 10 renk (kahverengi, gri koyu temada ayrılmıyor); rengi kullanıcının seçmesi (saklanan alan + migration; şimdilik gereksiz).
+
+### D-222 · CI sabit sürümleri Docker dosyalarından okur
+- **Karar (Fatih, 2026-12-09):** `ci.yml`'de yeni bir `pins` job'ı uv sürümünü `Dockerfile`'dan, postgres image'ını (`tag@sha256`) `docker-compose.yml`'den okur ve output olarak verir; `lint-test` ve `postgres-tests` bunları `needs.pins.outputs` ile kullanır. `docker` job'ındaki "Pinned versions match ci.yml" adımı kalkar. `pins` ayrıca `docker-compose.personal.yml`'nin aynı postgres image'ını kullandığını kontrol eder.
+- **Gerekçe:** Dependabot yalnızca Dockerfile ve compose dosyalarını günceller; her uv/postgres PR'ı (#145, #146) ci.yml elle eşitlenene kadar kırmızı kalıyordu. Postgres service container'ı step'lerden önce başladığı için image ayrı bir job'un output'undan gelmek zorunda.
+- **Alternatifler:** Dependabot PR'larında ci.yml'yi düzelten bir bot commit'i (yazma izni ve token gerekir); her seferinde elle güncellemek (eski durum).
