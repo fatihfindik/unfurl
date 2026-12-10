@@ -18,7 +18,7 @@ router = APIRouter(dependencies=[Depends(current_user)])
 
 
 MINIMUM_AGE = 16  # Fatih's choice (D-133)
-UPDATED = "18 November 2026"  # change it with the texts
+UPDATED = "10 December 2026"  # change it with the texts
 
 
 def operator() -> dict:

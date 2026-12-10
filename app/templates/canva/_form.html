@@ -10,7 +10,7 @@
     <p role="alert" class="m-0 rounded-[10px] bg-red-bg px-3 py-2.5 text-sm font-medium text-red-text">{{ errors.form }}</p>
   {%- endif %}
   <div class="flex flex-col gap-1.5">
-    {{ text_field("link", "Canva link", type="url", value=values.link or "", error=errors.link, id_prefix="canva", placeholder="https://www.canva.com/design/…", maxlength=2000) }}
+    {{ text_field("link", "Canva link", type="url", value=values.link or "", error=errors.link, id_prefix="canva", placeholder="https://canva.link/… or https://www.canva.com/design/…", maxlength=2000) }}
     <span class="text-xs text-text-3">In Canva: Share › Copy link, or the address of the open design.</span>
   </div>
   {%- if adding %}

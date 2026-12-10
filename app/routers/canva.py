@@ -159,6 +159,10 @@ def create(request: Request, session: DbSession, user: RequiredUser, data: Submi
         errors["kind"] = "Choose CV or cover letter."
     if role not in canva_service.ROLES:
         errors["role"] = "Choose master or job copy."
+    if not errors:
+        # A canva.link short link becomes the design link before this route's database
+        # queries (D-223). The form then shows the expanded link, never a share token.
+        values["link"] = canva_service.expand_short_link(values.get("link", ""), user.id)
     application = None
     if role == "copy" and values.get("application_id"):
         application = canva_service.owned_application(session, user, values["application_id"])
@@ -226,7 +230,10 @@ def update(
     request: Request, session: DbSession, user: RequiredUser, document_id: str, data: SubmittedForm
 ):
     document = canva_service.get_owned(session, user, document_id)
+    if document.is_locked:  # checked before the short link costs a request to Canva
+        raise HTTPException(status_code=409)
     values = {key: str(value) for key, value in data.items() if key != "csrf_token"}
+    values["link"] = canva_service.expand_short_link(values.get("link", ""), user.id)
     context = form_context(session, user, document=document, values=values)
     try:
         form = canva_service.CanvaDocumentForm.model_validate(values)

@@ -908,7 +908,9 @@ def link_canva_document(
         raise Failed("kind must be cv or cover_letter.")
     if role not in canva_service.ROLES:
         raise Failed("role must be master or copy.")
-    form = _form(canva_service.CanvaDocumentForm, {"link": canva_url, "title": title})
+    # A canva.link short link is expanded to the design link first (D-223).
+    link = canva_service.expand_short_link(canva_url, user.id)
+    form = _form(canva_service.CanvaDocumentForm, {"link": link, "title": title})
     job = None
     if application_id is not None:
         if role == "master":
@@ -1231,7 +1233,8 @@ DESCRIPTIONS = {
     "letters in Canva): masters and job copies, with the application each copy is for. "
     "Optional kind: cv or cover_letter.",
     "link_canva_document": "Add a Canva design to Unfurl: kind (cv/cover_letter), role "
-    "(master/copy), its link (https://www.canva.com/design/…) and a title like "
+    "(master/copy), its link (https://www.canva.com/design/… or a https://canva.link/… "
+    "short link) and a title like "
     "'CV · Northwind Labs'. A copy with application_id is also used for that application "
     "when it has no CV (or cover letter) linked yet; otherwise the user picks it in Unfurl. "
     "A design already in Unfurl is returned unchanged.",
