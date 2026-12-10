@@ -34,7 +34,7 @@ from app.db import enable_sqlite_foreign_keys, get_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User  # noqa: E402
 from app.security import limiter  # noqa: E402
-from app.services import auth_service, email_service  # noqa: E402
+from app.services import auth_service, canva_service, email_service  # noqa: E402
 from app.services.auth_service import create_user  # noqa: E402
 from tests.helpers import USER_EMAIL, USER_PASSWORD, log_in  # noqa: E402
 
@@ -62,6 +62,23 @@ def reset_limits():
     engine fixture); without it they use app.db.engine, an empty in-memory database
     here, so a test that forgot the fixture fails instead of reaching real data."""
     limiter.reset()
+
+
+# The real function, kept for the one test that checks where it connects.
+REAL_OPEN_CANVA_CONNECTION = canva_service._open_connection
+
+
+@pytest.fixture(autouse=True)
+def no_canva_requests(monkeypatch):
+    """Tests never reach Canva (D-223): a short link fails unless the test gives
+    canva_service._open_connection a fake (tests/test_canva_short_link.py). The
+    expansion counter starts empty in every test."""
+
+    def refuse():
+        raise RuntimeError("tests must not open a connection to canva.link")
+
+    monkeypatch.setattr(canva_service, "_open_connection", refuse)
+    canva_service.reset_expansions()
 
 
 @pytest.fixture(autouse=True)

@@ -1,15 +1,23 @@
 """Canva documents (SPEC §5.4c, D-207): the rules for the Documents page in Canva mode.
 
-Unfurl never calls Canva. A Canva document here is a link, a title and (from M15a2) the
-PDF that was sent. Only links to a Canva design are accepted, and the stored link is
-rebuilt from the design id, so a share token in a pasted link is never kept.
+Unfurl never reads a design. A Canva document here is a link, a title and (from M15a2)
+the PDF that was sent. Only links to a Canva design are accepted, and the stored link is
+rebuilt from the design id, so a share token in a pasted link is never kept. The one
+request Unfurl makes to Canva: a canva.link short link (Share › Copy link) is opened once
+to read where it redirects, which gives the design id (D-223).
 
 Like Unfurl's own documents, each user has at most one master per kind; a copy for a job
 points to the master (`parent_id`) and to the job (`application_id`). Deleting keeps a
 copy for Undo (D-086); a locked copy (sent, M15a2) can't be changed or deleted.
 """
 
+import http.client
+import logging
 import re
+import ssl
+import threading
+import time
+from collections import deque
 
 from fastapi import HTTPException
 from pydantic import BaseModel, field_validator
@@ -33,7 +41,11 @@ ROLES = ("master", "copy")
 _DESIGN_LINK = re.compile(r"^https://www\.canva\.com/design/([A-Za-z0-9_-]{6,40})(?:[/?#].*)?$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
-BAD_LINK = "Paste the link of a Canva design (https://www.canva.com/design/…)."
+BAD_LINK = "Paste the link of a Canva design (canva.link/… or canva.com/design/…)."
+SHORT_LINK_FAILED = (
+    "Couldn't open this short link. Open it in your browser and paste the address "
+    "from the address bar."
+)
 TOO_MANY = f"You can keep up to {MAX_PER_USER} Canva documents. Delete one to add another."
 
 
@@ -67,6 +79,96 @@ def canva_url(design_id: str) -> str:
     return f"https://www.canva.com/design/{design_id}/edit"
 
 
+# --- Short links (D-223) ----------------------------------------------------------------
+
+# https://canva.link/<code>, optionally with a trailing / or a ?query (both dropped).
+# Scheme and host in any case; the code itself is ASCII letters and digits (re.ASCII:
+# without it IGNORECASE would also let e.g. the Kelvin sign "K" through).
+_SHORT_LINK = re.compile(
+    r"^https://canva\.link/([A-Za-z0-9]{4,64})/?(?:\?.*)?$", re.IGNORECASE | re.ASCII
+)
+_SHORT_HOST = "canva.link"
+_REDIRECTS = {301, 302, 303, 307, 308}
+SHORT_LINK_TIMEOUT = 5  # seconds, per socket operation
+# At most this many expansions per user per minute (besides the routes' per-IP limit).
+MAX_EXPANSIONS = 10
+_EXPANSION_WINDOW = 60.0
+
+log = logging.getLogger(__name__)
+
+# Recent expansion times per user. In memory: this only brakes requests to Canva, it
+# guards no account, so a restart forgetting it is fine.
+_expansions: dict[int, deque[float]] = {}  # at most MAX_EXPANSIONS times each
+_expansions_lock = threading.Lock()
+
+
+def is_short_link(link: str) -> bool:
+    return _SHORT_LINK.match(link.strip()) is not None
+
+
+def _open_connection() -> http.client.HTTPSConnection:
+    """The connection to canva.link. Tests replace this function (tests/conftest.py)."""
+    return http.client.HTTPSConnection(
+        _SHORT_HOST, timeout=SHORT_LINK_TIMEOUT, context=ssl.create_default_context()
+    )
+
+
+def _may_expand(user_id: int) -> bool:
+    """True (and counted) if this user may expand another short link now."""
+    now = time.monotonic()
+    with _expansions_lock:
+        recent = _expansions.setdefault(user_id, deque(maxlen=MAX_EXPANSIONS))
+        while recent and now - recent[0] > _EXPANSION_WINDOW:
+            recent.popleft()
+        if len(recent) >= MAX_EXPANSIONS:
+            return False
+        recent.append(now)
+        return True
+
+
+def reset_expansions() -> None:
+    """Forget the expansion counts (tests)."""
+    with _expansions_lock:
+        _expansions.clear()
+
+
+def expand_short_link(link: str, user_id: int) -> str:
+    """A canva.link short link → the design's editor link (rebuilt from the id).
+
+    Anything that isn't a short link comes back unchanged, and so does a short link that
+    can't be expanded: the form then shows SHORT_LINK_FAILED. The request URL is built
+    from the code, so it can only go to canva.link; one GET, redirects not followed, body
+    not read. Never log the code or the redirect: like a share link, they open the design.
+    """
+    if len(link) > 2000:
+        return link
+    match = _SHORT_LINK.match(link.strip())
+    if match is None:
+        return link
+    if not _may_expand(user_id):
+        log.warning("canva short link: too many expansions")
+        return link
+    connection = _open_connection()
+    try:
+        connection.request(
+            "GET", f"/{match.group(1)}", headers={"User-Agent": "Unfurl-link-check/1.0"}
+        )
+        response = connection.getresponse()
+        location = response.getheader("Location") or ""
+        status = response.status
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        # OSError covers DNS errors, timeouts, refused connections and ssl.SSLError.
+        log.warning("canva short link: %s", type(exc).__name__)
+        return link
+    finally:
+        connection.close()
+    design_id = design_id_of(location) if status in _REDIRECTS else None
+    if design_id is None:
+        log.warning("canva short link: unexpected answer %s", status)
+        return link
+    return canva_url(design_id)
+
+
 class CanvaDocumentForm(BaseModel):
     """The "Add Canva document" and "Edit" forms."""
 
@@ -76,7 +178,11 @@ class CanvaDocumentForm(BaseModel):
     @field_validator("link")
     @classmethod
     def _link(cls, value: str) -> str:
-        if len(value) > 2000 or design_id_of(value) is None:
+        if len(value) > 2000:
+            raise ValueError(BAD_LINK)
+        if is_short_link(value):  # still short: expand_short_link() couldn't open it
+            raise ValueError(SHORT_LINK_FAILED)
+        if design_id_of(value) is None:
             raise ValueError(BAD_LINK)
         return value.strip()
 
