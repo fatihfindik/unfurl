@@ -253,9 +253,10 @@ def test_another_users_stage_token_is_nothing_to_undo(auth_client, session, user
 def test_a_tampered_stage_token_is_nothing_to_undo(auth_client, session, user, stages):
     first, technical = stages
     card, token = deleted_with_token(auth_client, session, user, stages)
-    # Change the payload (before the first dot) and keep the old signature.
-    payload, rest = token.split(".", 1)
-    tampered = ("A" if payload[0] != "A" else "B") + payload[1:] + "." + rest
+    # Change the payload and keep the old timestamp and signature. Split from the right:
+    # a compressed payload starts with "." itself, so the first part can be empty.
+    payload, stamp, signature = token.rsplit(".", 2)
+    tampered = payload[:-1] + ("A" if payload[-1] != "A" else "B") + "." + stamp + "." + signature
 
     response = send(auth_client, "POST", "/applications/stages/undo", token=tampered)
 
