@@ -1,18 +1,20 @@
 {#- One job on the board (SPEC §6.7): company, role, "Vienna · Hybrid" and
     "LinkedIn · 3 days ago" and an archive icon (D-215). The card has no status menu; the
     fit score badge comes with M7 (D-060). An archived card (only with "Show archived")
-    is faded with a dashed border, can't be dragged and has a restore icon. Context: card. -#}
+    is faded with a dashed border, can't be dragged and has a restore icon. Company, role
+    and place stay on one line each, cut with "…" and shown in full on hover (title);
+    contain:inline-size keeps a long title from widening its column. Context: card. -#}
 {%- from "components/icons.html" import icon %}
-{%- set place =[card.location, remote_names.get(card.remote_type)] | select | join(" · ") %}
+{%- set place = [card.location, remote_names.get(card.remote_type)] | select | join(" · ") %}
 <article data-card="{{ card.id }}"{% if card.archived %} data-archived{% endif %}
-         class="flex flex-col gap-2 rounded-[10px] border bg-surface p-3 {{ 'border-dashed border-border-strong opacity-60' if card.archived else 'border-border cursor-grab' }}">
+         class="flex flex-col gap-2 rounded-[10px] [contain:inline-size] border bg-surface p-3 {{ 'border-dashed border-border-strong opacity-60' if card.archived else 'border-border cursor-grab' }}">
   <div class="flex flex-col gap-0.5">
     {#- The company name opens the detail page; the rest of the card is for dragging. -#}
-    <a href="/applications/{{ card.id }}" class="break-words text-sm font-bold text-text no-underline hover:underline"><strong>{{ card.company }}</strong></a>
-    <span class="break-words text-[13px] text-text-2">{{ card.job_title }}</span>
+    <a href="/applications/{{ card.id }}" title="{{ card.company }}" class="truncate text-sm font-bold text-text no-underline hover:underline"><strong>{{ card.company }}</strong></a>
+    <span title="{{ card.job_title }}" class="truncate text-[13px] text-text-2">{{ card.job_title }}</span>
   </div>
   {%- if place %}
-    <span class="break-words text-xs text-text-3">{{ place }}</span>
+    <span title="{{ place }}" class="truncate text-xs text-text-3">{{ place }}</span>
   {%- endif %}
   <div class="flex items-center justify-between gap-2 text-xs text-text-3">
     <span>{{ source_names.get(card.source, "Other") }} · {{ card.last_activity_at | time_ago }}</span>
