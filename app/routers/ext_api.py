@@ -12,17 +12,16 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from limits import parse as parse_limit
 from slowapi.util import get_remote_address
-from sqlmodel import Session, col, select
+from sqlmodel import Session
 
 from app.config import get_settings
 from app.db import get_session
-from app.models import ApiToken, Application, User
+from app.models import ApiToken, User
 from app.models.base import utcnow
 from app.schemas.ext_api import CheckIn, JobIn, LoginIn
 from app.security import ApiError, client_ip, limiter, login_lockout
 from app.services import application_service, clock, token_service
 from app.services.auth_service import authenticate
-from app.services.url_service import canonical_url
 
 router = APIRouter(prefix="/api/ext", tags=["extension"])
 
@@ -137,14 +136,7 @@ def check_job(request: Request, body: CheckIn, found: TokenUser, session: DbSess
     """Is this job saved already? (D-138) Archived jobs count; with several, the
     newest one."""
     user, _ = found
-    canonical = canonical_url(body.url)
-    if canonical is None:
-        return {"exists": False}
-    job = session.exec(
-        select(Application)
-        .where(Application.user_id == user.id, Application.canonical_url == canonical)
-        .order_by(col(Application.created_at).desc(), col(Application.id).desc())
-    ).first()
+    job = application_service.find_by_url(session, user, body.url)
     if job is None:
         return {"exists": False}
     return {

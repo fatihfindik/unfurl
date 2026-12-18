@@ -8,11 +8,16 @@ import datetime as dt
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.models.application import JOB_URL_TEXT, MAX_DESCRIPTION, REMOTE_TYPES
+from app.models.application import JOB_URL_TEXT, MAX_DESCRIPTION
 from app.models.profile import SHORT_TEXT
 from app.models.user import EMAIL_MAX_LENGTH
-from app.schemas.application import ADD_JOB_STATUSES, check_date_range, is_link
-from app.schemas.profile import ProfileForm, check_url
+from app.schemas.application import (
+    check_date_range,
+    check_job_link,
+    check_new_status,
+    check_remote_type,
+)
+from app.schemas.profile import ProfileForm
 from app.services.auth_service import PASSWORD_MAX_LENGTH
 
 
@@ -43,21 +48,13 @@ class JobIn(ProfileForm):
 
     @field_validator("remote_type")
     @classmethod
-    def check_remote_type(cls, value):
-        value = value or "unknown"
-        if value not in REMOTE_TYPES:
-            raise ValueError("Choose a work mode from the list.")
-        return value
+    def _remote_type(cls, value):
+        return check_remote_type(value)
 
     @field_validator("status")
     @classmethod
-    def check_status(cls, value):
-        # Like "Add job" on the web: the other columns have their own steps
-        # (interview modal, locking the CV), so a new job starts in one of these two.
-        value = value or "saved"
-        if value not in ADD_JOB_STATUSES:
-            raise ValueError("Choose Saved or Applied.")
-        return value
+    def _status(cls, value):
+        return check_new_status(value)
 
     @field_validator("posting_closes_at")
     @classmethod
@@ -67,6 +64,4 @@ class JobIn(ProfileForm):
     @field_validator("url")
     @classmethod
     def check_job_url(cls, value):
-        if not is_link(value):
-            raise ValueError("Enter a full link starting with https://.")
-        return check_url(value)
+        return check_job_link(value)

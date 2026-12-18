@@ -86,6 +86,69 @@ MAX_SEARCH = 100  # characters of search text (D-067)
 FILTER_MODES = ("remote", "hybrid", "onsite")
 
 
+# --- Checks shared by the extension (JobIn) and the MCP server (McpJobIn) -------------
+
+
+def check_remote_type(value: str | None) -> str:
+    value = value or "unknown"
+    if value not in REMOTE_TYPES:
+        raise ValueError("Choose a work mode from the list.")
+    return value
+
+
+def check_new_status(value: str | None) -> str:
+    # Like "Add job" on the web: the other columns have their own steps
+    # (interview modal, locking the CV), so a new job starts in one of these two.
+    value = value or "saved"
+    if value not in ADD_JOB_STATUSES:
+        raise ValueError("Choose Saved or Applied.")
+    return value
+
+
+def check_job_link(value: str) -> str:
+    if not is_link(value):
+        raise ValueError("Enter a full link starting with https://.")
+    return check_url(value)
+
+
+class McpJobIn(ProfileForm):
+    """A job Claude adds from Claude Desktop (add_application, D-224). Like the
+    extension's JobIn, but the link is optional and the posting can be pasted text.
+    Only AMS can be named as the source; the others come from the link (D-141)."""
+
+    company: str = Field(max_length=SHORT_TEXT)
+    job_title: str = Field(max_length=SHORT_TEXT)
+    location: str | None = Field(default=None, max_length=SHORT_TEXT)
+    remote_type: str | None = None
+    salary_text: str | None = Field(default=None, max_length=SHORT_TEXT)
+    posting_closes_at: dt.date | None = None
+    status: str | None = None
+    job_url: str | None = Field(default=None, max_length=JOB_URL_TEXT)
+    posting_text: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
+    from_ams: bool = False
+    allow_duplicate: bool = False
+
+    @field_validator("remote_type")
+    @classmethod
+    def _remote_type(cls, value):
+        return check_remote_type(value)
+
+    @field_validator("status")
+    @classmethod
+    def _status(cls, value):
+        return check_new_status(value)
+
+    @field_validator("posting_closes_at")
+    @classmethod
+    def _closing_date(cls, value):
+        return check_date_range(value)
+
+    @field_validator("job_url")
+    @classmethod
+    def _job_url(cls, value):
+        return None if value is None else check_job_link(value)
+
+
 def check_date_range(value: dt.date | None) -> dt.date | None:
     """Dates people type for a job: from a year ago to two years ahead. Keeps typos
     like 2062 out, and 9999-12-31 + 10 days can't overflow (plan-reviewer M4b #7)."""

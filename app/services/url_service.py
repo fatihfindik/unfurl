@@ -13,7 +13,12 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 # Job sites we know, by a name in the host (D-062). "stepstone" and "indeed" use many
 # country domains (stepstone.at, at.indeed.com), so any label of the host may match.
-_SOURCE_BY_DOMAIN = {"linkedin.com": "linkedin", "karriere.at": "karriere_at", "xing.com": "xing"}
+_SOURCE_BY_DOMAIN = {
+    "linkedin.com": "linkedin",
+    "karriere.at": "karriere_at",
+    "xing.com": "xing",
+    "ams.at": "ams",  # AMS, the Austrian employment service (jobs.ams.at, D-224)
+}
 _SOURCE_BY_LABEL = {"stepstone": "stepstone", "indeed": "indeed"}
 
 # Parameters that say where a click came from, not which job it is.
