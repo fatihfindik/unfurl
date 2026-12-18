@@ -42,6 +42,14 @@ MAX_ID = profile_service.MAX_ID
 SOURCES_FROM_LINKS = ("linkedin", "stepstone", "karriere_at", "indeed", "xing", "company_site")
 
 
+def source_from_link(job_url: str | None, current: str) -> str:
+    """The source a job gets from its link. Without a link, a source that came from
+    an old link becomes "manual"; any other one ("other", "manual") stays."""
+    if job_url:
+        return detect_source(job_url)
+    return "manual" if current in SOURCES_FROM_LINKS else current
+
+
 class TooManyApplications(Exception):
     """The user already has MAX_APPLICATIONS_PER_USER applications."""
 
@@ -322,10 +330,12 @@ def create(
     salary_text: str | None = None,
     posting_closes_at: dt.date | None = None,
     stage_id: int | None = None,
+    source: str | None = None,
 ) -> Application:
     """Save a new job at the top of its column, with a "created" event.
     The values were already checked by the form (app.schemas.application) or, from
-    the extension, by app.schemas.ext_api (D-141)."""
+    the extension, by app.schemas.ext_api (D-141). The source comes from the link,
+    unless the caller says it came from AMS (the MCP server, D-224)."""
     count = session.exec(
         select(func.count()).select_from(Application).where(Application.user_id == user.id)
     ).one()
@@ -340,7 +350,7 @@ def create(
         remote_type=remote_type,
         job_url=job_url,
         canonical_url=canonical_url(job_url),
-        source=detect_source(job_url),
+        source=source or detect_source(job_url),
         description_raw=description_raw,
         salary_text=salary_text,
         posting_closes_at=posting_closes_at,
@@ -358,6 +368,45 @@ def create(
     session.commit()
     session.refresh(application)
     return application
+
+
+def find_by_url(session: Session, user: User, url: str | None) -> Application | None:
+    """The user's newest job with the same canonical link (D-138), archived ones too.
+    The extension's "Already saved" and add_application use it."""
+    canonical = canonical_url(url)
+    if canonical is None:
+        return None
+    return session.exec(
+        select(Application)
+        .where(Application.user_id == user.id, Application.canonical_url == canonical)
+        .order_by(col(Application.created_at).desc(), col(Application.id).desc())
+    ).first()
+
+
+def find_same_job(session: Session, user: User, company: str, job_title: str) -> list[Application]:
+    """The user's jobs (archived ones too) with the same company and job title,
+    compared like the search (D-067: no accents, no capitals). For a job added
+    without a link, which find_by_url can't check (D-224)."""
+    keys = (search_key(company), search_key(job_title))
+    jobs = session.exec(select(Application).where(Application.user_id == user.id))
+    return [job for job in jobs if (search_key(job.company), search_key(job.job_title)) == keys]
+
+
+def set_source(session: Session, application: Application, source: str) -> str:
+    """Mark a job as found through AMS ("ams"), or work its source out from the
+    link again ("from_link"). Returns the source it had before (D-224). The caller
+    has already checked that the job is the user's."""
+    previous = application.source
+    if source == "ams":
+        application.source = "ams"
+    elif application.job_url:
+        application.source = detect_source(application.job_url)
+    else:
+        application.source = "manual"
+    session.add(application)
+    session.commit()
+    session.refresh(application)
+    return previous
 
 
 def move(
@@ -1428,15 +1477,16 @@ def update_details(
     """The Details form (D-075). `values` were checked by DetailsForm; only the
     DETAIL_FIELDS are taken. A new link also gives a new source and canonical
     link (D-138). No event: details
-    are not part of the timeline, and the form can simply be edited again."""
+    are not part of the timeline, and the form can simply be edited again.
+
+    "ams" stays whatever the link (D-224): the user or Claude said the job came from
+    AMS, and the AMS reports need that even when the link is the company's page."""
+    old_link = application.canonical_url
     for field in DETAIL_FIELDS:
         setattr(application, field, values.get(field))
-    application.source = (
-        detect_source(application.job_url)
-        if application.job_url
-        else ("manual" if application.source in SOURCES_FROM_LINKS else application.source)
-    )
     application.canonical_url = canonical_url(application.job_url)
+    if application.source != "ams" and application.canonical_url != old_link:
+        application.source = source_from_link(application.job_url, application.source)
     session.add(application)
     session.commit()
     session.refresh(application)

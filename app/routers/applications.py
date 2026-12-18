@@ -21,7 +21,7 @@ from app.models import (
     ExternalDocument,
     User,
 )
-from app.models.application import BOARD_STATUSES, MAX_DESCRIPTION
+from app.models.application import BOARD_STATUSES, FILTER_SOURCES, MAX_DESCRIPTION
 from app.models.interview_stage import MAX_STAGE_NAME, MAX_STAGES
 from app.schemas.application import (
     ADD_JOB_STATUSES,
@@ -89,21 +89,12 @@ SOURCE_NAMES = {
     "karriere_at": "karriere.at",
     "indeed": "Indeed",
     "xing": "XING",
+    "ams": "AMS",
     "company_site": "Company site",
     "other": "Other",
     "manual": "Added by hand",
 }
 REMOTE_NAMES = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "Onsite"}  # "unknown": nothing
-# The "All sources" filter offers these ("other" is never set by hand).
-FILTER_SOURCES = (
-    "linkedin",
-    "stepstone",
-    "karriere_at",
-    "indeed",
-    "xing",
-    "company_site",
-    "manual",
-)
 
 
 UNDO_URL = "/applications/undo"

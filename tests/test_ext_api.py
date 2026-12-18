@@ -354,6 +354,16 @@ def test_saving_a_job(client, user, token, session):
     assert check(client, token, LINK)["application_id"] == saved.id
 
 
+def test_an_ams_link_is_saved_as_ams(client, token, session):
+    client.post(
+        "/api/ext/jobs",
+        json=job(url="https://jobs.ams.at/public/emps/jobs/9"),
+        headers=bearer(token),
+    )
+
+    assert session.exec(select(Application)).one().source == "ams"
+
+
 @freeze_time("2026-11-18 12:30:00")
 def test_applied_gets_the_date_where_the_user_is(client, user, token, session):
     user.timezone = "Pacific/Auckland"  # already 19 November there

@@ -27,8 +27,20 @@ SOURCES = (
     "karriere_at",
     "indeed",
     "xing",
+    "ams",
     "company_site",
     "other",
+    "manual",
+)
+# The sources a user can filter by ("other" is never set by hand).
+FILTER_SOURCES = (
+    "linkedin",
+    "stepstone",
+    "karriere_at",
+    "indeed",
+    "xing",
+    "ams",
+    "company_site",
     "manual",
 )
 EVENT_TYPES = (

@@ -139,6 +139,9 @@ def test_deleting_a_user_deletes_their_applications_and_events(session, user):
         ("https://at.indeed.com/viewjob?jk=1", "indeed"),
         ("https://www.indeed.com/viewjob?jk=1", "indeed"),
         ("https://www.xing.com/jobs/wien-pm-1", "xing"),
+        ("https://jobs.ams.at/public/emps/jobs/abc", "ams"),
+        ("https://www.ams.at/jobs", "ams"),
+        ("https://alljobs.ams.at/x", "ams"),
         ("https://jobs.kranich-health.at/careers/pm", "company_site"),
         # Look-alikes are not the real site.
         ("https://linkedin.com.evil.example/jobs", "company_site"),
@@ -146,6 +149,8 @@ def test_deleting_a_user_deletes_their_applications_and_events(session, user):
         ("https://example.com/linkedin.com/jobs", "company_site"),
         ("https://my-stepstone.example/job", "company_site"),
         ("https://jobs.indeed", "company_site"),
+        ("https://ams.at.evil.example/jobs", "company_site"),
+        ("https://notams.at/jobs", "company_site"),
     ],
 )
 def test_detect_source(url, source):

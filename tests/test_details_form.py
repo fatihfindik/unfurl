@@ -108,6 +108,48 @@ def test_removing_the_link_makes_the_source_manual_again(auth_client, session, u
     assert (job.job_url, job.source) == (None, "manual")
 
 
+# --- "ams" stays (D-224) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "link",
+    ["https://kranich-health.at/careers/pm", "https://www.linkedin.com/jobs/view/7", ""],
+)
+def test_ams_stays_whatever_the_link(auth_client, session, user, link):
+    job = add(session, user, job_url="https://kranich-health.at/careers/pm", source="ams")
+
+    save(auth_client, job, job_url=link)
+
+    assert fresh(session, job).source == "ams"
+
+
+def test_ams_without_a_link_stays_when_a_link_is_added(auth_client, session, user):
+    job = add(session, user, source="ams")
+
+    save(auth_client, job, job_url="https://kranich-health.at/careers/pm")
+
+    assert fresh(session, job).source == "ams"
+
+
+def test_an_ams_link_makes_the_source_ams(auth_client, session, user):
+    job = add(session, user)
+
+    save(auth_client, job, job_url="https://jobs.ams.at/public/emps/jobs/1")
+
+    assert fresh(session, job).source == "ams"
+
+
+def test_the_same_link_keeps_the_source(auth_client, session, user):
+    job = add(session, user, job_url="https://www.xing.com/jobs/1")
+    job.source = "other"  # e.g. an old row
+    session.add(job)
+    session.commit()
+
+    save(auth_client, job, job_url="https://www.xing.com/jobs/1/?utm_source=mail")
+
+    assert fresh(session, job).source == "other"
+
+
 def test_empty_fields_are_cleared(auth_client, session, user):
     job = add(session, user, location="Wien")
 

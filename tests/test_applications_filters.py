@@ -95,6 +95,13 @@ def test_filter_by_source(auth_client, jobs):
     assert listed(auth_client, "source=manual") == ["Acme", "Österreich Post"]
 
 
+def test_filter_by_ams(auth_client, session, user, jobs):
+    add(session, user, "Wiener Linien", source="ams")
+
+    assert listed(auth_client, "source=ams") == ["Wiener Linien"]
+    assert "AMS" in auth_client.get("/?view=list&source=ams").text
+
+
 def test_filter_by_work_mode(auth_client, jobs):
     assert listed(auth_client, "mode=remote") == ["Österreich Post"]
     assert listed(auth_client, "mode=hybrid&source=linkedin") == ["Kranich Health"]
