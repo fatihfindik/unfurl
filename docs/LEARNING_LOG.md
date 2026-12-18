@@ -864,3 +864,10 @@
 - Time zones in tests: "now" decides what a next step is. An interview earlier today than "now" has passed, so it shows as a thank-you note; tests run in Europe/Vienna and in UTC to catch such slips.
 - Reuse beats a second path: the drop sends the same request as the Reschedule form, so the date rules, the toast and the new Undo live in one place.
 - Every Undo kind gets its own signed salt and checks "still as I left it" (same date, not done, not deleted) before writing, so an old token can never overwrite a newer change.
+
+## MCP1 — Add applications from Claude Desktop, AMS source (2026-12-18, log written by Claude)
+
+- A label the user sets must survive automatic rules: the Details form recomputed the source from the link on every save, which would have wiped "ams". Recompute only when the input really changed, and let a hand-set value win.
+- One query, two callers: the extension's "Already saved" check moved into `find_by_url`, so the extension and Claude can never disagree about what a duplicate is.
+- Check order matters: validate, then look for a duplicate, then check the limit, so a job that is already saved comes back even when the account is full.
+- Shared validators live in the lower module (`schemas/application.py`); importing them from the module that already imports it would be a circular import.
