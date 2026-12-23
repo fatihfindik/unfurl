@@ -7,11 +7,14 @@
 {%- from "components/icons.html" import icon %}
 {%- set place = [card.location, remote_names.get(card.remote_type)] | select | join(" · ") %}
 <article data-card="{{ card.id }}"{% if card.archived %} data-archived{% endif %}
-         class="flex flex-col gap-2 rounded-[10px] [contain:inline-size] border bg-surface p-3 {{ 'border-dashed border-border-strong opacity-60' if card.archived else 'border-border cursor-grab' }}">
+         class="flex flex-col gap-2 rounded-[10px] [contain:inline-size] border bg-surface p-3 data-[peek-open]:ring-2 data-[peek-open]:ring-[#6366F1] {{ 'border-dashed border-border-strong opacity-60' if card.archived else 'border-border cursor-grab' }}">
   <div class="flex flex-col gap-0.5">
-    {#- The company name opens the detail page; the rest of the card is for dragging. -#}
+    {#- The company name opens the detail page. The job title opens the quick view
+        (UX2-A, D-225): a real button for the keyboard and screen readers; a click on
+        any empty spot of the card does the same (app.js). The rest is for dragging. -#}
     <a href="/applications/{{ card.id }}" title="{{ card.company }}" class="truncate text-sm font-bold text-text no-underline hover:underline"><strong>{{ card.company }}</strong></a>
-    <span title="{{ card.job_title }}" class="truncate text-[13px] text-text-2">{{ card.job_title }}</span>
+    <button type="button" data-peek="{{ card.id }}" aria-haspopup="dialog" title="{{ card.job_title }}"
+            class="truncate text-left text-[13px] text-text-2 hover:text-text"><span class="sr-only">Quick view {{ card.company }}: </span>{{ card.job_title }}</button>
   </div>
   {%- if place %}
     <span title="{{ place }}" class="truncate text-xs text-text-3">{{ place }}</span>

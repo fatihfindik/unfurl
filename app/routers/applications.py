@@ -868,6 +868,57 @@ def application_drawer(
     return templates.TemplateResponse(request, "applications/_drawer.html", context)
 
 
+# --- Quick view on the board (UX2-A, D-225) ---------------------------------------------------
+
+PEEK_EVENTS = 3  # the newest timeline lines shown in the panel
+
+
+@router.get("/applications/{application_id}/peek", response_class=HTMLResponse)
+@limiter.limit("120/minute")  # moving from card to card is quick
+def application_peek(request: Request, session: DbSession, user: RequiredUser, application_id: str):
+    """The board's quick view panel: the key facts of one job without leaving the
+    board. Read only; the same helpers as the detail page, but only the parts the
+    panel shows (no neighbours, no status picker, no lists of documents to link)."""
+    application = application_service.get_owned_application(session, user, application_id)
+    source_name = SOURCE_NAMES.get(application.source, "Other")
+    events = application_service.events_of(session, application)
+    canva_mode = user.document_source == "canva"
+    # The documents in use. documents_context would also load every master and every
+    # copy that could be linked, which the panel doesn't show.
+    if canva_mode:
+        documents = [
+            ("CV", application_service.current_canva(session, user, application, "cv")),
+            (
+                "Letter",
+                application_service.current_canva(session, user, application, "cover_letter"),
+            ),
+        ]
+    else:
+        cv = session.get(CVDocument, application.cv_id) if application.cv_id else None
+        letter = (
+            session.get(CoverLetter, application.cover_letter_id)
+            if application.cover_letter_id
+            else None
+        )
+        documents = [
+            ("CV", cv if cv is not None and cv.user_id == user.id else None),
+            ("Letter", letter if letter is not None and letter.user_id == user.id else None),
+        ]
+    context = (
+        next_step_context(application)
+        | details_context(application)
+        | {
+            "status_title": column_title(session, application),
+            "interview_line": interview_prep_service.interview_line(application),
+            "documents": documents,
+            "canva_mode": canva_mode,
+            # The newest few, newest first (events_of is oldest first).
+            "timeline": timeline_context(events[-PEEK_EVENTS:], source_name)["timeline"],
+        }
+    )
+    return templates.TemplateResponse(request, "applications/_peek.html", context)
+
+
 PICKER_STATUSES = (*BOARD_STATUSES, "archived")
 
 
