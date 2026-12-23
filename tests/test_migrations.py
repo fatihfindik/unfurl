@@ -28,14 +28,14 @@ def test_upgrade_and_downgrade_run_cleanly(alembic_config):
     url = alembic_config.get_main_option("sqlalchemy.url")
 
     command.upgrade(alembic_config, "head")
-    assert current_revision(url) == "0028"
+    assert current_revision(url) == "0029"
 
     command.downgrade(alembic_config, "base")
     assert current_revision(url) is None
 
     # Running the chain again must also work (no leftovers from the downgrade).
     command.upgrade(alembic_config, "head")
-    assert current_revision(url) == "0028"
+    assert current_revision(url) == "0029"
 
 
 def test_models_and_migrations_are_in_sync(alembic_config):
@@ -205,4 +205,19 @@ def test_0028_puts_interview_cards_into_a_default_stage(alembic_config):
     inspector = inspect(engine)
     assert "interviewstage" not in inspector.get_table_names()
     assert "interview_stage_id" not in {c["name"] for c in inspector.get_columns("application")}
+    engine.dispose()
+
+
+def test_0029_adds_deleted_at_to_applications(alembic_config):
+    # D-226: a nullable column; existing applications are not deleted (NULL).
+    url = alembic_config.get_main_option("sqlalchemy.url")
+    command.upgrade(alembic_config, "0029")
+    engine = create_engine(url)
+    columns = {c["name"]: c for c in inspect(engine).get_columns("application")}
+    assert columns["deleted_at"]["nullable"] is True
+    indexes = {i["name"] for i in inspect(engine).get_indexes("application")}
+    assert "ix_application_deleted_at" in indexes
+
+    command.downgrade(alembic_config, "0028")
+    assert "deleted_at" not in {c["name"] for c in inspect(engine).get_columns("application")}
     engine.dispose()

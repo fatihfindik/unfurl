@@ -168,3 +168,8 @@ https://claude.ai/artifact/CTX3SYj2XTfj6k8bVcqB7U
 1. **Kilitli belgeler:** silinen başvurunun gönderilmiş (kilitli) CV ya da mektup kopyası Documents'ta kalır. Kilitli belge bugün hiç silinemiyor (D-082), yani bu kopya sonsuza kadar kalır. Önerilen: **kalsın** (ne gönderdiğinin kaydı; arşivli başvurularda da bugün böyle). Alternatif: kalıcı silmede başvuruya bağlı kilitli kopyalar da silinir.
 2. **Gönderilen PDF'ler (Canva kopyaları, D-208):** SPEC §10.2 ve D-208 "başvuru silinince PDF silinir" diyor. Ama gönderilmiş Canva kopyası kilitli; PDF'ini silmek kilitli bir satırı değiştirmek (`pdf_path` boşalır) ve kilit kuralına ikinci bir istisna demek (plan-reviewer, 2. tur). Önerilen: **PDF kopyayla kalır**, SPEC §10.2 ve D-208'deki cümle düzeltilir (1. soruyla tutarlı: gönderilenin kaydı kalır). Alternatif: kalıcı silmede PDF silinir, D-226 ve CLAUDE.md'ye kilit istisnası yazılır.
 3. **Export:** silinmiş başvuru Undo süresinde export alınırsa `deleted_at` ile yazılsın (önerilen, D-200 gibi) mı, hiç yazılmasın mı?
+
+## Fatih'in cevapları (2026-12-23)
+1. Silinen başvurunun kilitli CV ve mektup kopyaları Documents'ta kalır. **Evet** (önerilen).
+2. Gönderilen Canva PDF'leri kopyayla kalır; kilitli satıra dokunulmaz, SPEC §10.2 ve D-208 düzeltilir. **Evet** (önerilen).
+3. Export silinmiş başvuruyu `deleted_at` ile yazar. **Evet** (önerilen).

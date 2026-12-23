@@ -1049,7 +1049,10 @@ def stage_delete_confirm(request: Request, session: DbSession, user: RequiredUse
         {
             "stage": stage,
             "others": others,
-            "card_count": len(stage_service.cards_in(session, user, stage.id)),
+            # Deleted cards move too but aren't counted: the user can't see them (D-226).
+            "card_count": sum(
+                card.deleted_at is None for card in stage_service.cards_in(session, user, stage.id)
+            ),
         },
     )
 

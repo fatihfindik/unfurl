@@ -178,7 +178,9 @@ def reorder(session: Session, user: User, ids: list[int]) -> None:
 
 
 def cards_in(session: Session, user: User, stage_id: int) -> list[Application]:
-    """Every card in a stage, archived ones too, in board order (archived last)."""
+    """Every card in a stage, archived ones too, in board order (archived last).
+    Deleted ones too (D-226): a stage delete moves them, so their Undo never puts
+    them into a hidden column."""
     return list(
         session.exec(
             select(Application)
@@ -193,8 +195,10 @@ def cards_in(session: Session, user: User, stage_id: int) -> list[Application]:
 
 
 def _renumber_cards(cards: list[Application]) -> None:
-    """Positions 0, 1, 2… for the cards on the board (archived cards have no place, D-063)."""
-    for position, card in enumerate(card for card in cards if not card.archived):
+    """Positions 0, 1, 2… for the cards on the board (archived cards have no place, D-063;
+    deleted ones are not on the board, D-226)."""
+    on_board = (card for card in cards if not card.archived and card.deleted_at is None)
+    for position, card in enumerate(on_board):
         card.position = position
 
 

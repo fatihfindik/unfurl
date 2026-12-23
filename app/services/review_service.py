@@ -203,7 +203,7 @@ def restore(session: Session, user: User, payload: dict) -> DocumentReview:
     if document is None or document.user_id != user.id:
         raise trash_service.CannotRestore
     application = session.get(Application, review.application_id)
-    if application is None or application.user_id != user.id:
+    if application is None or application.user_id != user.id or application.deleted_at is not None:
         raise trash_service.CannotRestore
     if _count(session, document) >= MAX_PER_DOCUMENT:
         raise trash_service.CannotRestore

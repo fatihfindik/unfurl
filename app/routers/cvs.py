@@ -21,6 +21,7 @@ from app import master_unlock
 from app.billing.entitlements import allowed_templates
 from app.db import get_session
 from app.models import Application, CVDocument, User
+from app.models.application import live
 from app.models.base import as_utc
 from app.models.cv import CV_LANGUAGES, CV_TEMPLATES
 from app.schemas.cv import CV_SECTIONS, LANGUAGE_NAMES, CVContent, CVEditForm, NewCVForm
@@ -227,8 +228,10 @@ def copy_groups(session: Session, user: User, copies: list) -> list[tuple]:
         {
             app.id: app
             for app in session.exec(
-                select(Application).where(
-                    Application.user_id == user.id, col(Application.id).in_(ids)
+                live(
+                    select(Application).where(
+                        Application.user_id == user.id, col(Application.id).in_(ids)
+                    )
                 )
             )
         }
@@ -244,12 +247,15 @@ def copy_groups(session: Session, user: User, copies: list) -> list[tuple]:
 
 
 def linked_application(session: Session, user: User, cv: CVDocument):
-    """The user's application this CV was made for, or None."""
+    """The user's application this CV was made for, or None (also when it was
+    deleted, D-226)."""
     if cv.application_id is None:
         return None
     return session.exec(
-        select(Application).where(
-            Application.id == cv.application_id, Application.user_id == user.id
+        live(
+            select(Application).where(
+                Application.id == cv.application_id, Application.user_id == user.id
+            )
         )
     ).first()
 

@@ -46,7 +46,7 @@ from app.models import (
     LearningTask,
     User,
 )
-from app.models.application import BOARD_STATUSES, FILTER_SOURCES
+from app.models.application import BOARD_STATUSES, FILTER_SOURCES, live
 from app.models.change_set import PendingChangeSet
 from app.models.user import normalize_email
 from app.schemas.application import InterviewForm, McpJobIn, NextStepForm, NoteForm
@@ -698,7 +698,7 @@ def list_applications(
         raise Failed(f"source must be one of {', '.join(FILTER_SOURCES)}.")
     if not 1 <= limit <= MAX_LIST or offset < 0:
         raise Failed(f"limit must be 1…{MAX_LIST} and offset 0 or more.")
-    query = select(Application).where(Application.user_id == user.id)
+    query = live(select(Application).where(Application.user_id == user.id))  # D-226
     if not include_archived:
         query = query.where(col(Application.archived).is_(False))
     if status:
@@ -967,7 +967,9 @@ def _jobs_of(session: Session, user: User, documents: list[ExternalDocument]) ->
     if not ids:
         return {}
     rows = session.exec(
-        select(Application).where(Application.user_id == user.id, col(Application.id).in_(ids))
+        live(
+            select(Application).where(Application.user_id == user.id, col(Application.id).in_(ids))
+        )
     )
     return {job.id: job for job in rows}
 

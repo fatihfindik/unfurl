@@ -510,7 +510,7 @@ def restore(session: Session, user: User, payload: dict) -> None:
         .where(Application.id == application_id, Application.user_id == user.id)
         .with_for_update()
     ).first()
-    if application is None or application.archived:
+    if application is None or application.archived or application.deleted_at is not None:
         raise trash_service.CannotRestore
     if _count(session, user, application.id) >= MAX_QUESTIONS:
         raise trash_service.CannotRestore

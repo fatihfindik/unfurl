@@ -21,6 +21,7 @@ from starlette.datastructures import FormData
 from app import master_unlock
 from app.db import get_session
 from app.models import Application, CoverLetter, User
+from app.models.application import live
 from app.models.cv import CV_LANGUAGES
 from app.routers.cvs import action_message, go_to
 from app.schemas.cover_letter import LETTER_FIELDS, CoverLetterForm, NewCoverLetterForm
@@ -271,12 +272,15 @@ def letter_delete(request: Request, session: DbSession, user: RequiredUser, lett
 
 
 def linked_application(session: Session, user: User, letter: CoverLetter):
-    """The user's application this letter was made for, or None."""
+    """The user's application this letter was made for, or None (also when it was
+    deleted, D-226)."""
     if letter.application_id is None:
         return None
     return session.exec(
-        select(Application).where(
-            Application.id == letter.application_id, Application.user_id == user.id
+        live(
+            select(Application).where(
+                Application.id == letter.application_id, Application.user_id == user.id
+            )
         )
     ).first()
 
