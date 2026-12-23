@@ -357,6 +357,13 @@ function initBoard(root) {
       // On a touch screen a drag starts after a short hold, so swiping still scrolls.
       delay: 150,
       delayOnTouchOnly: true,
+      // Scroll while dragging near an edge: the column's list, then the board
+      // sideways, then the page (bubbleScroll). Chrome's own drag barely scrolls an
+      // inner scroll area, so Sortable's auto-scroll runs in every browser.
+      forceAutoScrollFallback: true,
+      scrollSensitivity: 60, // px from the edge where scrolling starts
+      scrollSpeed: 12,
+      bubbleScroll: true,
       onEnd(event) {
         if (event.from === event.to && event.oldIndex === event.newIndex) return;
         const card = event.item;
