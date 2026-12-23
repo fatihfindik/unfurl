@@ -162,3 +162,18 @@ def test_the_document_drawer_keeps_its_header_and_backdrop(auth_client, job):
 
     dialog = re.search(r'<dialog id="document-drawer".*?</dialog>', html, re.S).group(0)
     assert 'id="document-drawer-title"' in dialog and "backdrop:bg-black/40" in dialog
+
+
+def test_another_users_document_never_shows(auth_client, session, user, job):
+    # A broken link to someone else's CV or letter (never made by the app, but the
+    # panel must not trust the ids): the panel says "Not linked yet".
+    other = create_user(session, email="other@example.com", password="x" * 12, full_name="O")
+    get_or_create_profile(session, other)
+    theirs = docs.create_cv(session, other, "Their secret CV", "en", "classic")
+    job.cv_id = theirs.id
+    session.add(job)
+    session.commit()
+
+    html = peek(auth_client, job).text
+
+    assert "Their secret CV" not in html and "Not linked yet" in html

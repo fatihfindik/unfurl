@@ -70,7 +70,7 @@ The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a 
 - [x] UX1-A Remember the Rejected column toggle (D-217)
 - [x] UX1-B Interview stages on the board (D-218)
 - [x] UX1-C Calendar view in the Learning plan (D-219)
-- [ ] UX2-A Quick view panel on the board (D-225)
+- [x] UX2-A Quick view panel on the board (D-225)
 - [ ] UX2-B Delete an application (D-226)
 
 Update this checklist when a milestone is done.

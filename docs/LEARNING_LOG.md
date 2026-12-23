@@ -871,3 +871,11 @@
 - One query, two callers: the extension's "Already saved" check moved into `find_by_url`, so the extension and Claude can never disagree about what a duplicate is.
 - Check order matters: validate, then look for a duplicate, then check the limit, so a job that is already saved comes back even when the account is full.
 - Shared validators live in the lower module (`schemas/application.py`); importing them from the module that already imports it would be a circular import.
+
+## UX2-A — Quick view panel on the board (2026-12-23, log written by Claude)
+
+- A native `<dialog>` has two modes: `showModal()` blocks the page behind it (backdrop, focus trap, Esc for free), `show()` leaves the page usable but Esc and focus become our job. The board needs to stay usable, so the panel uses `show()` and handles Esc only when no modal is open (`dialog:modal`).
+- A click and a drag start the same way. Sortable's `onStart`/`onEnd` set a flag, cleared with `setTimeout(…, 0)` so it only swallows the click that ends the drag, plus a 5 px distance check from `pointerdown`.
+- Accessibility needs a real control: a clickable card is invisible to the keyboard and to screen readers, so the job title became a `<button>` with hidden text ("Quick view …") and `aria-haspopup="dialog"`; the click on the empty card is only a mouse shortcut.
+- Reuse the detail page's context helpers but not all of them: `detail_context` also loads neighbours and every linkable document, which a small panel opened card after card doesn't need.
+- `autofocus` on a heading with `tabindex="-1"` decides where the browser puts focus when a dialog opens; otherwise it picks the first button and shows its tooltip.
