@@ -71,6 +71,9 @@
           <a href="{{ application.job_url }}" target="_blank" rel="noopener noreferrer"
              class="inline-flex h-10 items-center rounded-lg border border-border-strong bg-surface px-3.5 text-sm font-medium text-text-2 no-underline hover:bg-muted">View posting ↗</a>
         {%- endif %}
+        {#- Delete (UX2-B, D-226): no confirm; the board opens with the toast and its Undo. -#}
+        <button hx-disabled-elt="this" type="button" data-tooltip="Delete" hx-post="/applications/{{ application.id }}/delete" hx-vals='{"from": "detail"}' hx-swap="none"
+                class="inline-flex size-10 items-center justify-center rounded-lg border border-border-strong bg-surface text-text-3 hover:bg-red-bg hover:text-red-text">{{ icon("trash") }}<span class="sr-only">Delete {{ application.company }}</span></button>
       </div>
     </div>
     {#- Plain links, no JS (D-164): the first tab is Apply or Progress by status.

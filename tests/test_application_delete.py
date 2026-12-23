@@ -408,3 +408,47 @@ def test_an_older_archive_undo_of_a_deleted_job_has_nothing_to_undo(auth_client,
     assert json.loads(undo.headers["HX-Trigger"])["toast"]["message"] == "Nothing to undo."
     session.refresh(job)
     assert job.deleted_at is not None and job.archived
+
+
+# --- The buttons ---------------------------------------------------------------------------------
+
+
+def test_every_place_has_a_delete_button(auth_client, session, user, job):
+    delete = f'hx-post="/applications/{job.id}/delete"'
+    hidden = '<span class="sr-only">Delete Kranich Health</span>'
+
+    board = auth_client.get("/").text
+    listing = auth_client.get("/?view=list").text
+    panel = auth_client.get(f"/applications/{job.id}/peek").text
+    detail = auth_client.get(f"/applications/{job.id}").text
+
+    for html in (board, listing, panel, detail):
+        assert delete in html and hidden in html and 'data-tooltip="Delete"' in html
+    assert "data-peek-leaving" in panel.split(delete)[0].rsplit("<button", 1)[1]
+    assert """hx-vals='{"from": "detail"}'""" in detail
+
+
+def test_an_archived_card_has_restore_and_delete(auth_client, session, user, job):
+    apps.archive(session, user, job)
+
+    board = auth_client.get("/?archived=1").text
+
+    assert f'hx-post="/applications/{job.id}/restore"' in board
+    assert f'hx-post="/applications/{job.id}/delete"' in board
+
+
+def test_logged_out_delete_goes_to_login(client, session, job):
+    response = client.post(
+        f"/applications/{job.id}/delete",
+        headers={"X-CSRF-Token": csrf_token(client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code in (303, 401) or "/login" in response.headers.get("location", "")
+    session.refresh(job)
+    assert job.deleted_at is None
+
+
+@pytest.mark.parametrize("odd_id", ["0", "-1", "abc", "99999999999"])
+def test_odd_ids_are_a_404(auth_client, odd_id):
+    assert post(auth_client, f"/applications/{odd_id}/delete").status_code == 404

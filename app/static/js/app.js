@@ -399,7 +399,7 @@ function initBoard(root) {
 // board stays usable, so the user can click another card, scroll and drag.
 let boardDragging = false; // set by the board's Sortable (initBoard)
 let pointerStart = null; // where the last press started, to tell a click from a drag
-const peek = { id: null, next: null };
+const peek = { id: null, next: null, deleting: false };
 
 document.addEventListener(
   "pointerdown",
@@ -451,6 +451,7 @@ function closePeek() {
   const id = peek.id;
   peek.id = null;
   peek.next = null;
+  peek.deleting = false;
   markPeekCard();
   if (dialog?.open) dialog.close();
   // Focus goes back to the card the panel showed (its job title button).
@@ -490,9 +491,21 @@ document.addEventListener("click", (event) => {
     const id = peekNeighbour(Number(target.closest("[data-peek-step]").dataset.peekStep));
     if (id) openPeek(id, true);
   } else if (target.closest("[data-peek-leaving]")) {
-    // Archive: the card leaves the board; the panel then shows the next one.
+    // Archive or delete: the card leaves the board; the panel then shows the next one.
     peek.next = peekNeighbour(1);
   }
+});
+
+// Deleting the job the panel shows (from the panel or from its card, D-226): the
+// panel must not reload itself, its job is gone (a 404 whose "no longer exists"
+// toast would cover "Deleted …"). The board's reload then moves it on or closes it.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.('button[hx-post$="/delete"]');
+  const id = button?.getAttribute("hx-post").match(/^\/applications\/(\d+)\/delete$/)?.[1];
+  if (id && id === peek.id && peekDialog()?.open) peek.deleting = true;
+});
+document.addEventListener("htmx:beforeRequest", (event) => {
+  if (peek.deleting && event.detail.elt?.id === "peek-content") event.preventDefault();
 });
 
 // Esc closes the panel (a non-modal dialog doesn't close itself), but not while a
@@ -518,6 +531,7 @@ document.addEventListener("htmx:afterSettle", (event) => {
     closePeek();
   }
   peek.next = null;
+  peek.deleting = false;
 });
 
 // Interview stages are dragged by their heading (D-218): the stage list
