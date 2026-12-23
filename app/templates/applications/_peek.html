@@ -1,0 +1,108 @@
+{#- The board's quick view panel (SPEC §6.7, UX2-A, D-225): the key facts of one job
+    without leaving the board. Loaded into the #peek dialog (applications/index.html)
+    by app.js; it reloads itself when the job or the board changes. Empty parts are
+    left out. Context: application, status_title, source_name, remote_name, step,
+    step_title, step_reason, interview_line, documents [(label, document or None)],
+    canva_mode, timeline (text, when, type; newest first, at most 3). -#}
+{% from "applications/_status.html" import status_badge %}
+{% from "components/icons.html" import icon %}
+{%- set icon_button = "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-muted hover:text-text" %}
+{%- set section_title = "m-0 text-[11px] font-bold uppercase tracking-[0.06em] text-text-3" %}
+<div id="peek-content" data-peek-id="{{ application.id }}" class="flex h-full flex-col"
+     hx-get="/applications/{{ application.id }}/peek"
+     hx-trigger="applications-changed from:body, application-changed from:body"
+     hx-swap="outerHTML" hx-disinherit="*">
+  <div class="flex flex-col gap-2.5 border-b border-border px-5 pt-4 pb-3.5">
+    <div class="flex items-center gap-1">
+      {{ status_badge(application.status, ("Archived · " if application.archived else "") ~ status_title) }}
+      <span class="flex-1"></span>
+      <button type="button" data-peek-step="-1" data-tooltip="Previous job" class="{{ icon_button }}">{{ icon("chevron-up") }}<span class="sr-only">Previous job in this column</span></button>
+      <button type="button" data-peek-step="1" data-tooltip="Next job" class="{{ icon_button }}">{{ icon("chevron-down") }}<span class="sr-only">Next job in this column</span></button>
+      <a href="/applications/{{ application.id }}" data-tooltip="Open full page" class="{{ icon_button }} no-underline">{{ icon("external") }}<span class="sr-only">Open the full page of {{ application.company }}</span></a>
+      <button type="button" data-peek-close data-tooltip="Close" class="{{ icon_button }}">{{ icon("x") }}<span class="sr-only">Close quick view</span></button>
+    </div>
+    <div class="flex flex-col gap-0.5">
+      <h2 id="peek-title" tabindex="-1" autofocus class="m-0 break-words text-xl font-bold focus:outline-none">{{ application.company }}</h2>
+      <p class="m-0 break-words text-sm text-text-2">{{ application.job_title }}</p>
+    </div>
+    <p class="m-0 flex flex-wrap gap-x-3.5 gap-y-1 text-[13px] text-text-3">
+      {%- set place = [application.location, remote_name] | select | join(" · ") %}
+      {%- if place %}<span>{{ place }}</span>{% endif %}
+      {%- if application.salary_text %}<span>{{ application.salary_text }}</span>{% endif %}
+      {%- if application.job_url %}<a href="{{ application.job_url }}" target="_blank" rel="noopener noreferrer" class="text-link no-underline hover:underline">View posting ↗</a>{% endif %}
+    </p>
+  </div>
+
+  <div class="flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
+    <section aria-labelledby="peek-step-title" class="flex flex-col gap-1.5">
+      <h3 id="peek-step-title" class="{{ section_title }}">Next step</h3>
+      <div class="flex items-center gap-3 rounded-[10px] border border-border bg-surface-2 px-3 py-2.5">
+        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span class="break-words text-sm font-semibold">{{ step_title }}</span>
+          <span class="text-xs text-text-3">{{ step_reason }}</span>
+        </div>
+        {%- if step and not application.archived %}
+          <button hx-disabled-elt="this" type="button" hx-post="/applications/{{ application.id }}/next-step/done" hx-swap="none"
+                  class="shrink-0 rounded-md px-2 py-1.5 text-[13px] font-semibold text-link hover:bg-muted">Done</button>
+        {%- endif %}
+      </div>
+    </section>
+
+    {%- if interview_line %}
+      <section aria-labelledby="peek-interview-title" class="flex flex-col gap-1.5">
+        <h3 id="peek-interview-title" class="{{ section_title }}">Interview</h3>
+        <p class="m-0 rounded-[10px] border border-accent-border bg-purple-bg px-3 py-2.5 text-sm text-text">{{ interview_line }}</p>
+      </section>
+    {%- endif %}
+
+    <section aria-labelledby="peek-docs-title" class="flex flex-col gap-1.5">
+      <h3 id="peek-docs-title" class="{{ section_title }}">Documents</h3>
+      <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+        {%- for label, document in documents %}
+          <li class="flex items-center gap-2.5 rounded-[10px] border border-border px-3 py-2 text-[13px]">
+            <span class="w-14 shrink-0 text-text-3">{{ label }}</span>
+            {%- if document %}
+              <span class="min-w-0 flex-1 truncate" title="{{ document.title }}">{{ document.title }}{% if document.version %} · v{{ document.version }}{% endif %}</span>
+              <span class="shrink-0 text-xs font-semibold {{ 'text-green-text' if document.is_locked else 'text-text-3' }}">{{ "Sent" if document.is_locked else "Draft" }}</span>
+            {%- else %}
+              <span class="flex-1 text-text-3">Not linked yet</span>
+            {%- endif %}
+          </li>
+        {%- endfor %}
+      </ul>
+    </section>
+
+    {%- if application.notes %}
+      <section aria-labelledby="peek-notes-title" class="flex flex-col gap-1.5">
+        <h3 id="peek-notes-title" class="{{ section_title }}">Notes</h3>
+        <p class="m-0 line-clamp-6 whitespace-pre-line break-words text-[13px] leading-relaxed text-text-2">{{ application.notes }}</p>
+      </section>
+    {%- endif %}
+
+    {%- if timeline %}
+      <section aria-labelledby="peek-activity-title" class="flex flex-col gap-2">
+        <h3 id="peek-activity-title" class="{{ section_title }}">Recent activity</h3>
+        <ol class="m-0 flex list-none flex-col gap-1.5 p-0">
+          {%- for item in timeline %}
+            <li class="flex gap-2.5 text-[13px]">
+              <span class="w-[104px] shrink-0 text-text-3">{{ item.when }}</span>
+              <span class="min-w-0 break-words text-text-2">{{ item.text }}</span>
+            </li>
+          {%- endfor %}
+        </ol>
+      </section>
+    {%- endif %}
+  </div>
+
+  <div class="flex items-center gap-2 border-t border-border px-5 py-3">
+    <a href="/applications/{{ application.id }}"
+       class="inline-flex h-11 flex-1 items-center justify-center rounded-lg bg-[#4F46E5] text-sm font-semibold text-white no-underline hover:bg-[#4338CA]">Open full page</a>
+    {%- if application.archived %}
+      <button hx-disabled-elt="this" type="button" data-tooltip="Restore" hx-post="/applications/{{ application.id }}/restore" hx-swap="none"
+              class="inline-flex size-11 items-center justify-center rounded-lg border border-border text-link hover:bg-muted">{{ icon("restore") }}<span class="sr-only">Restore {{ application.company }}</span></button>
+    {%- else %}
+      <button hx-disabled-elt="this" type="button" data-tooltip="Archive" data-peek-leaving hx-post="/applications/{{ application.id }}/archive" hx-swap="none"
+              class="inline-flex size-11 items-center justify-center rounded-lg border border-border text-text-3 hover:bg-muted hover:text-text">{{ icon("archive") }}<span class="sr-only">Archive {{ application.company }}</span></button>
+    {%- endif %}
+  </div>
+</div>

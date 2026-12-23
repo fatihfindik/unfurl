@@ -5,10 +5,15 @@
       {% call drawer("cv-preview", "CV preview") %} ... {% endcall %}
     `width`: a Tailwind max-width class written out in full (Tailwind only builds
     classes it finds in the templates), e.g. "max-w-[760px]" for an A4 preview.
+    `title=None`: no header and no padding; the content brings its own header, body
+    and footer, and a heading with id "<id>-title" (the board's quick view, D-225).
+    `modal=False`: no dark backdrop. Open it with dialog.show() (not showModal()), so
+    the page behind stays usable (D-225, an exception to D-010).
 -#}
-{% macro drawer(id, title, width="max-w-[520px]") %}
+{% macro drawer(id, title, width="max-w-[520px]", modal=True) %}
   <dialog id="{{ id }}" aria-labelledby="{{ id }}-title"
-          class="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-full {{ width }} border-l border-border bg-surface p-0 text-text shadow-[0_16px_40px_rgba(16,24,40,0.22)] backdrop:bg-black/40">
+          class="fixed inset-y-0 right-0 left-auto z-40 m-0 h-full max-h-none w-full {{ width }} border-l border-border bg-surface p-0 text-text shadow-[0_16px_40px_rgba(16,24,40,0.22)] {{ 'backdrop:bg-black/40' if modal }}">
+    {%- if title %}
     <div class="flex h-full flex-col">
       <div class="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
         <h2 id="{{ id }}-title" class="m-0 text-lg font-bold">{{ title }}</h2>
@@ -20,5 +25,8 @@
         {{ caller() if caller is defined }}
       </div>
     </div>
+    {%- else %}
+    {{ caller() if caller is defined }}
+    {%- endif %}
   </dialog>
 {% endmacro %}

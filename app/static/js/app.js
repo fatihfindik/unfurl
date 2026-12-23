@@ -364,7 +364,16 @@ function initBoard(root) {
       scrollSensitivity: 60, // px from the edge where scrolling starts
       scrollSpeed: 12,
       bubbleScroll: true,
+      // A drag is not a click: the quick view (below) ignores clicks while dragging.
+      onStart() {
+        boardDragging = true;
+      },
       onEnd(event) {
+        // Cleared after this event: a click the browser sends right after the drop is
+        // still ignored, a real click later is not.
+        setTimeout(() => {
+          boardDragging = false;
+        }, 0);
         if (event.from === event.to && event.oldIndex === event.newIndex) return;
         const card = event.item;
         // The nearest card above that is on screen and not archived. In a closed
@@ -383,6 +392,133 @@ function initBoard(root) {
     });
   });
 }
+
+// Quick view on the board (SPEC §6.7, UX2-A, D-225). A click on a card's job title
+// (a button) or on an empty spot of the card opens the #peek panel on the right with
+// /applications/{id}/peek. The panel is a non-modal <dialog> (dialog.show()): the
+// board stays usable, so the user can click another card, scroll and drag.
+let boardDragging = false; // set by the board's Sortable (initBoard)
+let pointerStart = null; // where the last press started, to tell a click from a drag
+const peek = { id: null, next: null };
+
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    pointerStart = { x: event.clientX, y: event.clientY };
+  },
+  true,
+);
+
+function movedSincePress(event) {
+  if (!pointerStart) return false;
+  return Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5;
+}
+
+function peekDialog() {
+  const dialog = document.getElementById("peek");
+  return dialog instanceof HTMLDialogElement ? dialog : null;
+}
+
+function peekCard(id) {
+  return id ? document.querySelector(`[data-board-list] [data-card="${id}"]`) : null;
+}
+
+// Outline the card shown in the panel, and only that one.
+function markPeekCard() {
+  document.querySelectorAll("[data-peek-open]").forEach((card) => {
+    card.removeAttribute("data-peek-open");
+  });
+  peekCard(peek.id)?.setAttribute("data-peek-open", "");
+}
+
+function openPeek(id, focusTitle) {
+  const dialog = peekDialog();
+  if (!dialog || !/^\d+$/.test(String(id))) return;
+  peek.id = String(id);
+  markPeekCard();
+  htmx.ajax("GET", `/applications/${peek.id}/peek`, { target: "#peek", swap: "innerHTML" }).then(
+    () => {
+      // Another card was clicked meanwhile, or the answer was an error (no swap).
+      if (peek.id !== String(id) || !dialog.querySelector(`[data-peek-id="${id}"]`)) return;
+      if (!dialog.open) dialog.show();
+      if (focusTitle) document.getElementById("peek-title")?.focus();
+    },
+  );
+}
+
+function closePeek() {
+  const dialog = peekDialog();
+  const id = peek.id;
+  peek.id = null;
+  peek.next = null;
+  markPeekCard();
+  if (dialog?.open) dialog.close();
+  // Focus goes back to the card the panel showed (its job title button).
+  peekCard(id)?.querySelector("[data-peek]")?.focus();
+}
+
+// The card `step` places away in the same column, as shown on screen (filters and
+// "Show more" decide the order), wrapping at the ends. Null if there is no other card.
+function peekNeighbour(step) {
+  const card = peekCard(peek.id);
+  const list = card?.closest("[data-board-list]");
+  if (!list) return null;
+  const cards = [...list.querySelectorAll("[data-card]")].filter((c) => c.offsetParent);
+  const index = cards.indexOf(card);
+  if (index < 0 || cards.length < 2) return null;
+  return cards[(index + step + cards.length) % cards.length].dataset.card;
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const trigger = target.closest("[data-peek]");
+  if (trigger) {
+    openPeek(trigger.dataset.peek, false);
+    return;
+  }
+  // An empty spot of a card: not a link or a button, and not the end of a drag.
+  const card = target.closest("[data-board-list] [data-card]");
+  if (card && !target.closest("a, button") && !boardDragging && !movedSincePress(event)) {
+    openPeek(card.dataset.card, false);
+    return;
+  }
+  if (!target.closest("#peek")) return;
+  if (target.closest("[data-peek-close]")) {
+    closePeek();
+  } else if (target.closest("[data-peek-step]")) {
+    const id = peekNeighbour(Number(target.closest("[data-peek-step]").dataset.peekStep));
+    if (id) openPeek(id, true);
+  } else if (target.closest("[data-peek-leaving]")) {
+    // Archive: the card leaves the board; the panel then shows the next one.
+    peek.next = peekNeighbour(1);
+  }
+});
+
+// Esc closes the panel (a non-modal dialog doesn't close itself), but not while a
+// modal is open: then Esc is for that modal.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !peekDialog()?.open) return;
+  if (document.querySelector("dialog:modal")) return;
+  closePeek();
+});
+
+// The board was drawn again (a drag, an Undo, a filter): keep the panel on its card,
+// move on to the next card after an archive, or close it when the card is gone.
+document.addEventListener("htmx:afterSettle", (event) => {
+  if (!peek.id || !peekDialog()?.open) return;
+  if (!(event.target instanceof Element) || !event.target.closest("#applications-region")) {
+    return;
+  }
+  if (peekCard(peek.id)) {
+    markPeekCard();
+  } else if (peekCard(peek.next)) {
+    openPeek(peek.next, false);
+  } else {
+    closePeek();
+  }
+  peek.next = null;
+});
 
 // Interview stages are dragged by their heading (D-218): the stage list
 // (data-stage-list) is a Sortable of its columns (data-stage-id) with the heading as

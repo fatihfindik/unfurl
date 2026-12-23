@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "components/page_header.html" import page_header %}
 {% from "components/modal.html" import modal %}
+{% from "components/drawer.html" import drawer %}
 {% from "components/icons.html" import icon %}
 {% from "components/forms.html" import add_classes %}
 
@@ -23,6 +24,10 @@
       {% include "applications/_region.html" %}
     </div>
   </div>
+
+  {#- The quick view panel (UX2-A, D-225): filled by app.js from /applications/{id}/peek.
+      Not modal: the board stays usable while it is open. -#}
+  {% call drawer("peek", None, "max-w-[420px]", modal=False) %}{% endcall %}
 
   {% include "applications/_interview_modal.html" %}
 
