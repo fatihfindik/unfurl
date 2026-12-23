@@ -270,7 +270,7 @@ def test_purge_deletes_the_job_with_what_belongs_to_it_but_keeps_its_cv(session,
     apps.delete_application(session, user, job)
     make_old(session, job)
 
-    trash_service.purge_old(session)  # the job is still loaded in this session
+    trash_service.purge_applications(session)  # the job is still loaded in this session
     session.commit()
     session.expire_all()
 
@@ -299,7 +299,7 @@ def test_purge_leaves_recent_deletes_and_live_jobs(session, user, job):
     other = apps.create(session, user, company="Other Co", job_title="PM")
     apps.delete_application(session, user, job)
 
-    trash_service.purge_old(session)
+    trash_service.purge_applications(session)
     session.commit()
 
     assert session.get(Application, job.id) is not None
@@ -310,7 +310,7 @@ def test_undo_after_the_purge_has_nothing_to_undo(session, user, job):
     index, stamp = apps.delete_application(session, user, job)
     job_id = job.id
     make_old(session, job)
-    trash_service.purge_old(session)
+    trash_service.purge_applications(session)
     session.commit()
 
     with pytest.raises(apps.NothingToUndo):
@@ -452,3 +452,52 @@ def test_logged_out_delete_goes_to_login(client, session, job):
 @pytest.mark.parametrize("odd_id", ["0", "-1", "abc", "99999999999"])
 def test_odd_ids_are_a_404(auth_client, odd_id):
     assert post(auth_client, f"/applications/{odd_id}/delete").status_code == 404
+
+
+def test_purge_keeps_locked_documents_as_they_were(session, user, job):
+    # Security review UX2-B, L4: a sent CV stays locked with its content; only its job
+    # link is cleared, and the record of what was sent (ApplicationDocument) goes.
+    from app.models import ApplicationDocument, CVDocument
+
+    docs.create_cv(session, user, "Master", "en", "classic")
+    cv = docs.create_cv(session, user, "Kranich CV", "en", "classic")
+    apps.link_cv(session, user, job, cv)
+    apps.set_status(session, user, job, "applied")  # locks the linked CV
+    session.refresh(cv)
+    assert cv.is_locked
+    cv_id, content, locked_at, job_id = cv.id, cv.content, cv.locked_at, job.id
+    apps.delete_application(session, user, job)
+    make_old(session, job)
+
+    trash_service.purge_applications(session)
+    session.commit()
+    session.expire_all()
+
+    kept = session.get(CVDocument, cv_id)
+    assert kept.is_locked and kept.content == content and kept.locked_at == locked_at
+    assert kept.application_id is None
+    sent = apps.select(ApplicationDocument).where(ApplicationDocument.application_id == job_id)
+    assert session.exec(sent).all() == []
+
+
+def test_a_failing_purge_does_not_break_the_caller(session, user, job, monkeypatch, caplog):
+    apps.delete_application(session, user, job)
+    make_old(session, job)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("lock timeout")
+
+    real_exec = session.exec
+    monkeypatch.setattr(
+        session,
+        "exec",
+        lambda statement, *a, **k: (
+            broken()
+            if "DELETE FROM application" in str(statement)
+            else real_exec(statement, *a, **k)
+        ),
+    )
+
+    trash_service.purge_applications(session)  # does not raise
+
+    assert "Purging deleted applications failed" in caplog.text

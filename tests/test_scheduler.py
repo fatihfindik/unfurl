@@ -235,6 +235,7 @@ def test_jobs_use_the_app_database_by_default(monkeypatch, job):
     monkeypatch.setattr(token_service, "purge_dead", lambda s, now: 0)
     monkeypatch.setattr(scheduler.security, "purge_security_counters", lambda s, now: 0)
     monkeypatch.setattr(scheduler.trash_service, "purge_old", lambda s: None)
+    monkeypatch.setattr(scheduler.trash_service, "purge_applications", lambda s: None)
 
     getattr(scheduler, job)()
 

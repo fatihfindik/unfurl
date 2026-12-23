@@ -767,7 +767,9 @@ def review_comment(
     # The reviewed job must be the user's; the ticks then follow the job that uses the
     # copy now, if another one does (test-writer M15b).
     reviewed = application_service.get_owned_application(session, user, review.application_id)
-    application = application_service.job_using_canva(session, user, document) or reviewed
+    using = application_service.job_using_canva(session, user, document)
+    # A deleted job still holds its copy until it is purged, but it isn't shown (D-226).
+    application = using if using is not None and using.deleted_at is None else reviewed
     if application.archived:
         raise HTTPException(status_code=409)
     try:

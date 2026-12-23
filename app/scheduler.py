@@ -52,6 +52,7 @@ def purge_deleted(engine: Engine | None = None) -> None:
     with Session(engine or db.engine) as session:
         try:
             trash_service.purge_old(session)
+            trash_service.purge_applications(session)
             session.commit()
         except Exception:
             session.rollback()
