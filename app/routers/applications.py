@@ -51,7 +51,7 @@ from app.services import (
     undo_service,
 )
 from app.services.auth_service import require_user
-from app.templating import is_htmx, templates
+from app.templating import is_htmx, set_flash, templates
 
 # Every page here needs a logged-in user; without one the visitor goes to /login.
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -434,6 +434,52 @@ def application_restore(
     toast = f"{application.company} restored."
     return Response(
         status_code=204, headers=undo_events(session, user, application, [event], before, toast)
+    )
+
+
+DELETE_UNDO_URL = "/applications/delete/undo"
+
+
+@router.post("/applications/delete/undo")
+@limiter.limit("60/minute")
+def application_delete_undo(
+    request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm
+):
+    """Undo of a delete (toast): the job comes back exactly as it was (D-226)."""
+    note = undo_service.read_application_delete_token(user, str(data.get("token", "")))
+    if note is None:
+        return Response(status_code=204, headers=page_events(toast="Nothing to undo."))
+    try:
+        application_service.undo_delete_application(
+            session, user, note["application_id"], note["index"], note["deleted_at"]
+        )
+    except application_service.NothingToUndo:
+        return Response(status_code=204, headers=page_events(toast="Nothing to undo."))
+    return Response(status_code=204, headers=page_events(toast="Undone."))
+
+
+@router.post("/applications/{application_id}/delete")
+@limiter.limit("60/minute")
+def application_delete(
+    request: Request,
+    session: DbSession,
+    user: RequiredUser,
+    application_id: str,
+    data: SubmittedForm,
+):
+    """ "Delete" on a card, a row, the quick view or the detail page (UX2-B, D-226): no
+    confirm, a toast with Undo. From the detail page the board opens with the toast."""
+    application = application_service.get_owned_application(session, user, application_id)
+    company = application.company
+    index, stamp = application_service.delete_application(session, user, application)
+    token = undo_service.make_application_delete_token(user, application.id, index, stamp)
+    toast = f"Deleted {company}."
+    if data.get("from") == "detail":
+        set_flash(request, toast, DELETE_UNDO_URL, token)
+        return Response(status_code=204, headers={"HX-Redirect": "/"})
+    return Response(
+        status_code=204,
+        headers=page_events(toast=toast, undo_url=DELETE_UNDO_URL, undo_token=token),
     )
 
 

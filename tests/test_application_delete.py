@@ -2,6 +2,9 @@
 everywhere it is shown, while the paths that keep links whole for its Undo still
 see it."""
 
+import datetime as dt
+import json
+
 import pytest
 from fastapi import HTTPException
 
@@ -11,6 +14,7 @@ from app.models.base import utcnow
 from app.services import application_service as apps
 from app.services import canva_service, notification_service, stage_service, trash_service
 from app.services import document_service as docs
+from tests.helpers import csrf_token, log_in
 
 
 @pytest.fixture
@@ -152,3 +156,255 @@ def test_deleted_jobs_count_toward_the_limit_until_they_are_gone(session, user, 
 
     with pytest.raises(apps.TooManyApplications):
         apps.create(session, user, company="New Co", job_title="PM")
+
+
+# --- Delete and Undo (the service) --------------------------------------------------------------
+
+
+def saved_column(session, user):
+    return [card.company for card in apps.column_of(session, user, "saved")]
+
+
+def test_delete_closes_the_gap_and_undo_puts_it_back_in_place(session, user):
+    for name in ("C", "B", "A"):  # new cards go on top: A, B, C
+        apps.create(session, user, company=name, job_title="PM")
+    middle = next(c for c in apps.column_of(session, user, "saved") if c.company == "B")
+
+    index, stamp = apps.delete_application(session, user, middle)
+
+    assert index == 1 and saved_column(session, user) == ["A", "C"]
+    assert [c.position for c in apps.column_of(session, user, "saved")] == [0, 1]
+
+    apps.undo_delete_application(session, user, middle.id, index, stamp)
+
+    assert saved_column(session, user) == ["A", "B", "C"]
+    assert [c.position for c in apps.column_of(session, user, "saved")] == [0, 1, 2]
+
+
+def test_an_archived_job_comes_back_archived(session, user, job):
+    apps.archive(session, user, job)
+
+    index, stamp = apps.delete_application(session, user, job)
+    back = apps.undo_delete_application(session, user, job.id, index, stamp)
+
+    assert index is None and back.archived and back.deleted_at is None
+    assert apps.archived_count(session, user) == 1
+
+
+def test_a_second_undo_has_nothing_to_undo(session, user, job):
+    index, stamp = apps.delete_application(session, user, job)
+    apps.undo_delete_application(session, user, job.id, index, stamp)
+
+    with pytest.raises(apps.NothingToUndo):
+        apps.undo_delete_application(session, user, job.id, index, stamp)
+
+
+def test_an_older_delete_token_does_not_undo_a_newer_delete(session, user, job):
+    index, old_stamp = apps.delete_application(session, user, job)
+    apps.undo_delete_application(session, user, job.id, index, old_stamp)
+    apps.delete_application(session, user, job)
+
+    with pytest.raises(apps.NothingToUndo):
+        apps.undo_delete_application(session, user, job.id, index, old_stamp)
+
+
+def test_another_users_job_can_not_be_undeleted(session, user, job):
+    from app.services.auth_service import create_user
+
+    other = create_user(session, email="other@example.com", password="x" * 12, full_name="O")
+    index, stamp = apps.delete_application(session, user, job)
+
+    with pytest.raises(apps.NothingToUndo):
+        apps.undo_delete_application(session, other, job.id, index, stamp)
+    session.refresh(job)
+    assert job.deleted_at is not None
+
+
+def test_undo_goes_to_the_first_stage_when_its_stage_is_gone(session, user):
+    first = stage_service.first_stage(session, user)
+    second = stage_service.create(session, user, "Final")
+    card = apps.create(
+        session, user, company="Stage Co", job_title="PM", status="interview", stage_id=second.id
+    )
+    index, stamp = apps.delete_application(session, user, card)
+    second.deleted_at = utcnow()  # hidden some other way than a stage delete
+    session.add(second)
+    session.commit()
+
+    back = apps.undo_delete_application(session, user, card.id, index, stamp)
+
+    assert back.interview_stage_id == first.id
+
+
+# --- Gone for real -------------------------------------------------------------------------------
+
+
+def make_old(session, job):
+    job.deleted_at = utcnow() - trash_service.KEEP - dt.timedelta(seconds=5)
+    session.add(job)
+    session.commit()
+
+
+def test_purge_deletes_the_job_with_what_belongs_to_it_but_keeps_its_cv(session, user, job):
+    from app.models import ApplicationEvent, CVDocument
+    from app.models.interview import InterviewQuestion
+    from app.services import interview_prep_service as prep
+
+    docs.create_cv(session, user, "Master", "en", "classic")
+    cv = docs.create_cv(session, user, "Kranich CV", "en", "classic")
+    apps.link_cv(session, user, job, cv)
+    prep.add(session, user, job, "likely", "general", "Why us?")
+    session.add(
+        Notification(
+            user_id=user.id,
+            application_id=job.id,
+            type="follow_up",
+            title="t",
+            body="b",
+            link_url="/",
+            dedupe_key="k2",
+        )
+    )
+    session.commit()
+    job_id, cv_id = job.id, cv.id
+    apps.delete_application(session, user, job)
+    make_old(session, job)
+
+    trash_service.purge_old(session)  # the job is still loaded in this session
+    session.commit()
+    session.expire_all()
+
+    assert session.get(Application, job_id) is None
+    assert (
+        session.exec(
+            apps.select(ApplicationEvent).where(ApplicationEvent.application_id == job_id)
+        ).all()
+        == []
+    )
+    assert (
+        session.exec(
+            apps.select(InterviewQuestion).where(InterviewQuestion.application_id == job_id)
+        ).all()
+        == []
+    )
+    assert (
+        session.exec(apps.select(Notification).where(Notification.application_id == job_id)).all()
+        == []
+    )
+    kept = session.get(CVDocument, cv_id)
+    assert kept is not None and kept.application_id is None
+
+
+def test_purge_leaves_recent_deletes_and_live_jobs(session, user, job):
+    other = apps.create(session, user, company="Other Co", job_title="PM")
+    apps.delete_application(session, user, job)
+
+    trash_service.purge_old(session)
+    session.commit()
+
+    assert session.get(Application, job.id) is not None
+    assert session.get(Application, other.id) is not None
+
+
+def test_undo_after_the_purge_has_nothing_to_undo(session, user, job):
+    index, stamp = apps.delete_application(session, user, job)
+    job_id = job.id
+    make_old(session, job)
+    trash_service.purge_old(session)
+    session.commit()
+
+    with pytest.raises(apps.NothingToUndo):
+        apps.undo_delete_application(session, user, job_id, index, stamp)
+
+
+def test_the_scheduler_job_purges(engine, session, user, job):
+    from app import scheduler
+
+    apps.delete_application(session, user, job)
+    make_old(session, job)
+    job_id = job.id
+
+    scheduler.purge_deleted(engine)
+
+    session.expire_all()
+    assert session.get(Application, job_id) is None
+
+
+# --- The endpoints -------------------------------------------------------------------------------
+
+
+def post(client, url, data=None):
+    return client.post(url, data=data or {}, headers={"X-CSRF-Token": csrf_token(client)})
+
+
+def test_delete_from_the_board_gives_a_toast_with_undo(auth_client, session, user, job):
+    response = post(auth_client, f"/applications/{job.id}/delete")
+
+    assert response.status_code == 204
+    events = json.loads(response.headers["HX-Trigger"])
+    assert events["toast"]["message"] == "Deleted Kranich Health."
+    assert events["toast"]["undo_url"] == "/applications/delete/undo"
+    assert events["applications-changed"] is True
+    session.refresh(job)
+    assert job.deleted_at is not None
+
+    undo = post(auth_client, "/applications/delete/undo", {"token": events["toast"]["undo_token"]})
+
+    assert json.loads(undo.headers["HX-Trigger"])["toast"]["message"] == "Undone."
+    session.refresh(job)
+    assert job.deleted_at is None
+
+
+def test_delete_from_the_detail_page_opens_the_board_with_the_toast(auth_client, session, job):
+    response = post(auth_client, f"/applications/{job.id}/delete", {"from": "detail"})
+
+    assert response.status_code == 204 and response.headers["HX-Redirect"] == "/"
+    board = auth_client.get("/").text
+    assert "Deleted Kranich Health." in board and "/applications/delete/undo" in board
+
+
+def test_a_bad_or_foreign_undo_token_has_nothing_to_undo(auth_client, session, user, job):
+    from app.services import undo_service
+
+    index, stamp = apps.delete_application(session, user, job)
+    stage_token = undo_service.make_stage_token(user, 1, 2, [job.id], 0, stamp)
+
+    for token in ("", "nonsense", stage_token):
+        response = post(auth_client, "/applications/delete/undo", {"token": token})
+        assert json.loads(response.headers["HX-Trigger"])["toast"]["message"] == "Nothing to undo."
+    session.refresh(job)
+    assert job.deleted_at is not None
+
+
+def test_another_users_job_is_a_404_and_stays(client, session, user, job):
+    from app.services.auth_service import create_user
+
+    create_user(session, email="other@example.com", password="y" * 12, full_name="O")
+    log_in(client, "other@example.com", "y" * 12)
+
+    response = post(client, f"/applications/{job.id}/delete")
+
+    assert response.status_code == 404
+    session.refresh(job)
+    assert job.deleted_at is None
+
+
+def test_delete_without_the_csrf_token_is_refused(auth_client, session, job):
+    response = auth_client.post(f"/applications/{job.id}/delete")
+
+    assert response.status_code == 403
+    session.refresh(job)
+    assert job.deleted_at is None
+
+
+def test_an_older_archive_undo_of_a_deleted_job_has_nothing_to_undo(auth_client, session, job):
+    archived = post(auth_client, f"/applications/{job.id}/archive")
+    archive_token = json.loads(archived.headers["HX-Trigger"])["toast"]["undo_token"]
+    post(auth_client, f"/applications/{job.id}/delete")
+
+    undo = post(auth_client, "/applications/undo", {"token": archive_token})
+
+    assert undo.status_code == 204
+    assert json.loads(undo.headers["HX-Trigger"])["toast"]["message"] == "Nothing to undo."
+    session.refresh(job)
+    assert job.deleted_at is not None and job.archived

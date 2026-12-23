@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, col, delete, func, select
+from sqlmodel import Session, col, delete, func, select, update
 
 from app.models import (
     Application,
@@ -1691,6 +1691,80 @@ def restore(session: Session, user: User, application: Application) -> Applicati
     session.commit()
     session.refresh(application)
     return event
+
+
+# --- Deleting, with Undo (UX2-B, D-226) ----------------------------------------------------
+
+
+def deleted_stamp(application: Application) -> str:
+    """When the job was deleted, as text for the Undo token."""
+    return as_utc(application.deleted_at).isoformat() if application.deleted_at else ""
+
+
+def delete_application(
+    session: Session, user: User, application: Application
+) -> tuple[int | None, str]:
+    """Delete a job: hidden at once everywhere (live()), its column closes the gap, and
+    a few minutes later trash_service.purge_old deletes it for real with everything that
+    belongs to it. Its CV, letter and Canva copies stay in Documents (D-226).
+    No timeline event: the timeline goes with the job. Returns (its place in the
+    column, None if archived; the deleted stamp) for the Undo token."""
+    index = None
+    if not application.archived:
+        column = column_of(session, user, application.status, application.interview_stage_id)
+        index = next((i for i, card in enumerate(column) if card.id == application.id), None)
+    application.deleted_at = utcnow()
+    session.add(application)
+    session.flush()
+    # Filtered by id too: whether the query already sees deleted_at depends on autoflush.
+    column = column_of(session, user, application.status, application.interview_stage_id)
+    _renumber([card for card in column if card.id != application.id])
+    session.commit()
+    session.refresh(application)
+    return index, deleted_stamp(application)
+
+
+def undo_delete_application(
+    session: Session, user: User, application_id: int, index: int | None, stamp: str
+) -> Application:
+    """Bring a deleted job back, exactly as it was: same column and place (archived ones
+    stay archived). Only this delete: the row must still carry the same deleted_at,
+    so two Undos at the same moment bring it back once (compare and set in one
+    UPDATE). NothingToUndo if it came back already or was deleted for real."""
+    try:
+        deleted_at = dt.datetime.fromisoformat(stamp)
+    except (TypeError, ValueError):
+        raise NothingToUndo from None
+    # Bound through the column's own type, so SQLite (naive text) and Postgres
+    # (timestamptz) compare the same moment.
+    result = session.exec(
+        update(Application)
+        .where(
+            Application.id == application_id,
+            Application.user_id == user.id,
+            Application.deleted_at == deleted_at,
+        )
+        .values(deleted_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        raise NothingToUndo
+    application = get_owned_application(session, user, application_id)
+    session.refresh(application)
+    if not application.archived:
+        stage_id = None
+        if application.status == "interview":
+            # Its stage may have been deleted since: then the leftmost one (D-218).
+            live_ids = {stage.id for stage in stage_service.stages(session, user)}
+            stage_id = application.interview_stage_id
+            if stage_id not in live_ids:
+                stage_id = stage_service.first_stage(session, user).id
+        _place(session, user, application, application.status, index or 0, stage_id)
+    session.add(application)
+    session.commit()
+    session.refresh(application)
+    return application
 
 
 def archived_count(session: Session, user: User) -> int:

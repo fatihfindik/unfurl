@@ -250,3 +250,42 @@ def read_reschedule_token(user: User, token: str) -> tuple[int, str, str] | None
     if not (isinstance(old, str) and isinstance(new, str) and len(old) == len(new) == 10):
         return None
     return task_id, old, new
+
+
+# --- Deleting an application (UX2-B, D-226). Its own salt again.
+_APPLICATION_DELETE_SALT = "undo-application-delete"
+
+
+def _application_delete_serializer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(
+        get_settings().secret_key.get_secret_value(), salt=_APPLICATION_DELETE_SALT
+    )
+
+
+def make_application_delete_token(
+    user: User, application_id: int, index: int | None, deleted_at: str
+) -> str:
+    """The deleted job, its place in the column (None: archived) and when it was
+    deleted: Undo takes back only this delete."""
+    data = {"u": user.id, "a": application_id, "i": index, "d": deleted_at}
+    return _application_delete_serializer().dumps(data)
+
+
+def read_application_delete_token(user: User, token: str) -> dict | None:
+    """{application_id, index, deleted_at} of a delete token of `user`, or None."""
+    if not token or len(token) > TOKEN_MAX_LENGTH:
+        return None
+    try:
+        data = _application_delete_serializer().loads(token, max_age=UNDO_SECONDS)
+    except BadSignature:
+        return None
+    if not isinstance(data, dict) or data.get("u") != user.id:
+        return None
+    application_id, index, deleted_at = data.get("a"), data.get("i"), data.get("d")
+    if type(application_id) is not int or not 0 < application_id <= 2**31 - 1:
+        return None
+    if index is not None and (type(index) is not int or not 0 <= index < 10_000):
+        return None
+    if not isinstance(deleted_at, str) or not 0 < len(deleted_at) <= 40:
+        return None
+    return {"application_id": application_id, "index": index, "deleted_at": deleted_at}

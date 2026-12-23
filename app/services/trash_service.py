@@ -7,9 +7,9 @@ every delete and every Undo, so deleted personal data doesn't stay around.
 
 import datetime as dt
 
-from sqlmodel import Session, SQLModel, delete, select
+from sqlmodel import Session, SQLModel, col, delete, select
 
-from app.models import DeletedItem, User
+from app.models import Application, DeletedItem, User
 from app.models.base import as_utc, utcnow
 from app.services.undo_service import UNDO_SECONDS
 
@@ -57,7 +57,8 @@ def row_from(model: type[SQLModel], payload: dict) -> SQLModel:
 
 
 def purge_old(session: Session) -> None:
-    """Delete the copies whose Undo time is over (all users; not committed). A deleted
+    """Delete the copies whose Undo time is over, and the applications deleted before
+    that (all users; not committed). A deleted
     Canva document's sent PDF stays on the disk while Undo is possible; it goes now
     (D-208). An expired copy can't be restored any more, so its file is never needed
     again, even if this transaction is rolled back."""
@@ -74,6 +75,16 @@ def purge_old(session: Session) -> None:
     for path in sent_pdf_service.paths_in(list(payloads)):
         sent_pdf_service.delete_file(path)
     session.exec(delete(DeletedItem).where(DeletedItem.created_at < cutoff))
+    # Deleted applications (D-226) go for real now. Ids first, compared in SQL (no
+    # loaded rows); the database's ondelete rules delete or unlink what belongs to them
+    # (events, prep, practice, notifications go; CV, letter and Canva copies stay).
+    ids = session.exec(select(Application.id).where(col(Application.deleted_at) < cutoff)).all()
+    if ids:
+        session.exec(
+            delete(Application)
+            .where(col(Application.id).in_(ids))
+            .execution_options(synchronize_session=False)
+        )
 
 
 # purge_if_due runs at most this often (it is called on every logged-in request).
