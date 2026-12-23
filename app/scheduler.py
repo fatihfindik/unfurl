@@ -16,7 +16,7 @@ from sqlmodel import Session
 
 from app import db, security
 from app.config import Settings
-from app.services import clock, notification_service, token_service
+from app.services import clock, notification_service, token_service, trash_service
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,20 @@ def purge_notifications(engine: Engine | None = None) -> None:
         except Exception:
             session.rollback()
             logger.exception("Purging notifications failed")
+
+
+def purge_deleted(engine: Engine | None = None) -> None:
+    """Delete for real what was deleted with Undo and whose Undo time is over (D-226:
+    applications; also old Undo copies). Every minute, so a deleted job is gone a few
+    minutes later even when nobody uses the app; a failure is tried again next minute."""
+    with Session(engine or db.engine) as session:
+        try:
+            trash_service.purge_old(session)
+            trash_service.purge_applications(session)
+            session.commit()
+        except Exception:
+            session.rollback()
+            logger.exception("Purging deleted items failed")
 
 
 def purge_api_tokens(engine: Engine | None = None) -> None:
@@ -92,6 +106,11 @@ def build(settings: Settings) -> BackgroundScheduler:
         # machine's (UTC on CI and in Docker), not the scheduler's.
         CronTrigger(hour=PURGE_AT_HOUR, minute=0, timezone=settings.default_timezone),
         id="purge_notifications",
+    )
+    scheduler.add_job(
+        purge_deleted,
+        CronTrigger(minute="*", timezone=settings.default_timezone),
+        id="purge_deleted",
     )
     scheduler.add_job(
         purge_api_tokens,

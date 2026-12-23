@@ -21,6 +21,7 @@
   {%- endif %}
   <div class="flex items-center justify-between gap-2 text-xs text-text-3">
     <span>{{ source_names.get(card.source, "Other") }} · {{ card.last_activity_at | time_ago }}</span>
+    <div class="flex shrink-0 items-center gap-1">
     {%- if card.archived %}
       {#- Archived cards are shown with "Show archived" only; they can't be dragged. The faded,
           dashed card says "archived" to the eye, the hidden text says it to screen readers. -#}
@@ -32,5 +33,9 @@
       <button hx-disabled-elt="this" type="button" data-tooltip="Archive" hx-post="/applications/{{ card.id }}/archive" hx-swap="none"
               class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-muted hover:text-text">{{ icon("archive") }}<span class="sr-only">Archive {{ card.company }}</span></button>
     {%- endif %}
+      {#- Delete next to archive (UX2-B, D-226): no confirm, toast + Undo; red on hover. -#}
+      <button hx-disabled-elt="this" type="button" data-tooltip="Delete" hx-post="/applications/{{ card.id }}/delete" hx-swap="none"
+              class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-red-bg hover:text-red-text">{{ icon("trash") }}<span class="sr-only">Delete {{ card.company }}</span></button>
+    </div>
   </div>
 </article>

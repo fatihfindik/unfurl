@@ -22,6 +22,7 @@ from app.models import (
     NotificationPreference,
     User,
 )
+from app.models.application import live
 from app.models.base import as_utc
 from app.models.notification import BODY_TEXT, TITLE_TEXT
 from app.services import clock, learning_service, next_step_service, reminder_email
@@ -87,10 +88,12 @@ def job_search_due(
     today = clock.local(now).date()
     tomorrow = today + dt.timedelta(days=1)
     jobs = session.exec(
-        select(Application).where(
-            Application.user_id == user.id,
-            col(Application.archived).is_(False),
-            col(Application.status).in_(("saved", "applied", "interview")),
+        live(
+            select(Application).where(
+                Application.user_id == user.id,
+                col(Application.archived).is_(False),
+                col(Application.status).in_(("saved", "applied", "interview")),
+            )
         )
     )
     due = []
@@ -454,11 +457,26 @@ def purge(session: Session, now: dt.datetime) -> None:
 # --- Reading and marking (the bell) ---------------------------------------------------------
 
 
+def _not_of_deleted_jobs(user: User):
+    """A condition: the notification isn't about a deleted job (D-226). Those go with
+    the job when it is deleted for real; until then the bell doesn't show them."""
+    deleted = select(Application.id).where(
+        Application.user_id == user.id, col(Application.deleted_at).is_not(None)
+    )
+    return col(Notification.application_id).is_(None) | col(Notification.application_id).not_in(
+        deleted
+    )
+
+
 def unread_count(session: Session, user: User) -> int:
     return session.exec(
         select(func.count())
         .select_from(Notification)
-        .where(Notification.user_id == user.id, col(Notification.read_at).is_(None))
+        .where(
+            Notification.user_id == user.id,
+            col(Notification.read_at).is_(None),
+            _not_of_deleted_jobs(user),
+        )
     ).one()
 
 
@@ -466,7 +484,7 @@ def latest(session: Session, user: User, limit: int = PANEL_SIZE) -> list[Notifi
     return list(
         session.exec(
             select(Notification)
-            .where(Notification.user_id == user.id)
+            .where(Notification.user_id == user.id, _not_of_deleted_jobs(user))
             .order_by(col(Notification.created_at).desc(), col(Notification.id).desc())
             .limit(limit)
         )

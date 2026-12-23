@@ -234,7 +234,12 @@ def undo_answer_draft(session: Session, user: User, payload: dict) -> None:
     if question is None or question.user_id != user.id:
         raise trash_service.CannotRestore
     application = session.get(Application, question.application_id)
-    if application is None or application.user_id != user.id or application.archived:
+    if (
+        application is None
+        or application.user_id != user.id
+        or application.archived
+        or application.deleted_at is not None
+    ):
         raise trash_service.CannotRestore
     if question.answer != payload.get("answer"):
         raise trash_service.CannotRestore  # changed since: keep the user's edit
@@ -276,7 +281,7 @@ def restore(session: Session, user: User, payload: dict) -> PracticeSession:
     if type(row.application_id) is not int:
         raise trash_service.CannotRestore
     application = session.get(Application, row.application_id)
-    if application is None or application.user_id != user.id:
+    if application is None or application.user_id != user.id or application.deleted_at is not None:
         raise trash_service.CannotRestore
     if count(session, user, application) >= MAX_PER_APPLICATION:
         raise trash_service.CannotRestore

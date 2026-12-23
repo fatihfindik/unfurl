@@ -243,7 +243,9 @@ def restore_story(session: Session, user: User, payload: dict) -> Story:
         if type(application_id) is not int or not 0 < application_id <= MAX_ID:
             continue
         # Locked like a pick (Postgres), so an Undo and a pick at the same moment can't
-        # pass MAX_STORIES_PER_INTERVIEW (security review M14b, W2).
+        # pass MAX_STORIES_PER_INTERVIEW (security review M14b, W2). A deleted job counts
+        # too, on purpose (D-226): the link is hidden with it, comes back with its Undo
+        # and goes with it at the purge.
         owned = session.exec(
             select(Application.id)
             .where(Application.id == application_id, Application.user_id == user.id)

@@ -26,6 +26,7 @@ from sqlalchemy import update as sql_update
 from sqlmodel import Session, col, select
 
 from app.models import Application, ExternalDocument, User
+from app.models.application import live
 from app.models.base import as_utc, utcnow
 from app.models.external_document import KINDS, MAX_PER_USER, TITLE_TEXT
 from app.services import sent_pdf_service, trash_service
@@ -252,11 +253,15 @@ def by_design(session: Session, user: User, design_id: str) -> ExternalDocument 
 
 
 def applications_to_pick(session: Session, user: User) -> list[Application]:
-    """The jobs a copy can be made for: not archived, recently changed first."""
+    """The jobs a copy can be made for: not archived or deleted, recently changed first."""
     return list(
         session.exec(
-            select(Application)
-            .where(Application.user_id == user.id, Application.archived == False)  # noqa: E712
+            live(
+                select(Application).where(
+                    Application.user_id == user.id,
+                    Application.archived == False,  # noqa: E712
+                )
+            )
             .order_by(col(Application.last_activity_at).desc())
             .limit(200)
         )
@@ -264,7 +269,8 @@ def applications_to_pick(session: Session, user: User) -> list[Application]:
 
 
 def owned_application(session: Session, user: User, application_id) -> Application | None:
-    """The user's application `application_id`, or None (bad id, someone else's)."""
+    """The user's application `application_id`, or None (bad id, someone else's,
+    deleted: D-226)."""
     try:
         number = int(application_id)
     except (TypeError, ValueError):
@@ -272,7 +278,7 @@ def owned_application(session: Session, user: User, application_id) -> Applicati
     if not 0 < number <= MAX_ID:
         return None
     application = session.get(Application, number)
-    if application is None or application.user_id != user.id:
+    if application is None or application.user_id != user.id or application.deleted_at is not None:
         return None
     return application
 

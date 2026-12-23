@@ -104,5 +104,8 @@
       <button hx-disabled-elt="this" type="button" data-tooltip="Archive" data-peek-leaving hx-post="/applications/{{ application.id }}/archive" hx-swap="none"
               class="inline-flex size-11 items-center justify-center rounded-lg border border-border text-text-3 hover:bg-muted hover:text-text">{{ icon("archive") }}<span class="sr-only">Archive {{ application.company }}</span></button>
     {%- endif %}
+    {#- Delete (UX2-B, D-226): toast + Undo; the panel moves on to the next card. -#}
+    <button hx-disabled-elt="this" type="button" data-tooltip="Delete" data-peek-leaving hx-post="/applications/{{ application.id }}/delete" hx-swap="none"
+            class="inline-flex size-11 items-center justify-center rounded-lg border border-border text-text-3 hover:bg-red-bg hover:text-red-text">{{ icon("trash") }}<span class="sr-only">Delete {{ application.company }}</span></button>
   </div>
 </div>

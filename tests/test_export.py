@@ -303,3 +303,15 @@ def test_it_is_rate_limited(auth_client, user):
     codes = [export(auth_client, token).status_code for _ in range(6)]
 
     assert codes[:5] == [200] * 5 and codes[5] == 429
+
+
+def test_a_job_deleted_with_undo_pending_is_in_it_with_deleted_at(auth_client, session, user):
+    # D-226: until it is gone for real, the export says it was deleted.
+    from app.services import application_service as apps
+
+    job = apps.create(session, user, company="Gone Co", job_title="PM")
+    apps.delete_application(session, user, job)
+
+    rows = exported(auth_client)["applications"]
+
+    assert [(row["company"], bool(row["deleted_at"])) for row in rows] == [("Gone Co", True)]

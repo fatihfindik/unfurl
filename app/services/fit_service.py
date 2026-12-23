@@ -171,7 +171,7 @@ def restore(session: Session, user: User, payload: dict) -> FitAnalysis:
         raise trash_service.CannotRestore
     fit = trash_service.row_from(FitAnalysis, payload)
     application = session.get(Application, fit.application_id)
-    if application is None or application.user_id != user.id:
+    if application is None or application.user_id != user.id or application.deleted_at is not None:
         raise trash_service.CannotRestore
     if count(session, user, application) >= MAX_PER_APPLICATION:
         raise trash_service.CannotRestore

@@ -6,12 +6,15 @@ every delete and every Undo, so deleted personal data doesn't stay around.
 """
 
 import datetime as dt
+import logging
 
-from sqlmodel import Session, SQLModel, delete, select
+from sqlmodel import Session, SQLModel, col, delete, select
 
-from app.models import DeletedItem, User
+from app.models import Application, DeletedItem, User
 from app.models.base import as_utc, utcnow
 from app.services.undo_service import UNDO_SECONDS
+
+logger = logging.getLogger(__name__)
 
 
 class CannotRestore(Exception):
@@ -76,6 +79,29 @@ def purge_old(session: Session) -> None:
     session.exec(delete(DeletedItem).where(DeletedItem.created_at < cutoff))
 
 
+def purge_applications(session: Session) -> None:
+    """Delete for real the applications deleted longer than KEEP ago (D-226; all users,
+    not committed). Ids first, compared in SQL (no loaded rows); the database's
+    ondelete rules delete or unlink what belongs to them (events, prep, practice,
+    notifications go; CV, letter and Canva copies stay, only their job link is cleared).
+    In a savepoint: a failure (a lock on Postgres) is logged and tried again later,
+    it never breaks the request or job that called it (security review UX2-B, L3)."""
+    cutoff = utcnow() - KEEP
+    try:
+        with session.begin_nested():
+            ids = session.exec(
+                select(Application.id).where(col(Application.deleted_at) < cutoff)
+            ).all()
+            if ids:
+                session.exec(
+                    delete(Application)
+                    .where(col(Application.id).in_(ids))
+                    .execution_options(synchronize_session=False)
+                )
+    except Exception:
+        logger.exception("Purging deleted applications failed")
+
+
 # purge_if_due runs at most this often (it is called on every logged-in request).
 PURGE_EVERY = dt.timedelta(seconds=30)
 _last_purge: dt.datetime | None = None
@@ -92,6 +118,7 @@ def purge_if_due(session: Session) -> None:
         return
     _last_purge = now
     purge_old(session)
+    purge_applications(session)
     session.commit()
 
 

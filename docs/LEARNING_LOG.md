@@ -879,3 +879,11 @@
 - Accessibility needs a real control: a clickable card is invisible to the keyboard and to screen readers, so the job title became a `<button>` with hidden text ("Quick view …") and `aria-haspopup="dialog"`; the click on the empty card is only a mouse shortcut.
 - Reuse the detail page's context helpers but not all of them: `detail_context` also loads neighbours and every linkable document, which a small panel opened card after card doesn't need.
 - `autofocus` on a heading with `tabindex="-1"` decides where the browser puts focus when a dialog opens; otherwise it picks the first button and shows its tooltip.
+
+## UX2-B — Delete an application (2026-12-23, log written by Claude)
+
+- Soft delete vs. a JSON copy: when a row has many children, rebuilding them with new ids on Undo is fragile. A `deleted_at` column hides the row at once and Undo just clears it; a purge deletes it for real a few minutes later and the database's `ondelete` rules take the children along.
+- One filter, two kinds of queries: `live()` goes on every query that *shows* jobs; the queries that keep links whole for an Undo deliberately leave it out, each with a comment saying why. A grep of every `select(Application …)` was the checklist.
+- Compare and set: Undo is one `UPDATE … WHERE deleted_at = <the time in the token>`. The row count says whether it worked, so two clicks at the same moment, or an old token after a newer delete, can't bring it back twice.
+- Name clashes are silent: a service function called `delete` would have shadowed SQLModel's `delete()` used three times in the same module. Pick specific names (`delete_application`).
+- Manual testing finds what tests miss: the quick view reloaded itself after its job was deleted, got a 404, and the generic error toast covered "Deleted …". Cancelling that one request (`htmx:beforeRequest` + `preventDefault`) fixed it.

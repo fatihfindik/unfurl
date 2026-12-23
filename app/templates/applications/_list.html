@@ -45,6 +45,8 @@
               <button hx-disabled-elt="this" type="button" data-tooltip="Archive" hx-post="/applications/{{ job.id }}/archive" hx-swap="none"
                       class="inline-flex size-8 items-center justify-center rounded-md text-text-3 hover:bg-muted hover:text-text">{{ icon("archive") }}<span class="sr-only">Archive {{ job.company }}</span></button>
             {%- endif %}
+              <button hx-disabled-elt="this" type="button" data-tooltip="Delete" hx-post="/applications/{{ job.id }}/delete" hx-swap="none"
+                      class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-red-bg hover:text-red-text">{{ icon("trash") }}<span class="sr-only">Delete {{ job.company }}</span></button>
           </td>
         </tr>
       {%- endfor %}

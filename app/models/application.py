@@ -11,7 +11,7 @@ documents come with M4b and M4c. The rules live in app/services/application_serv
 import datetime as dt
 
 from sqlalchemy import JSON, Column, ForeignKey, Index, Integer, Text
-from sqlmodel import Field, SQLModel
+from sqlmodel import Field, SQLModel, col
 
 from app.models.base import created_at_field, datetime_column, updated_at_field, utcnow
 from app.models.profile import SHORT_TEXT
@@ -94,6 +94,13 @@ class Application(SQLModel, table=True):
     position: int = Field(default=0)
     applied_at: dt.date | None = Field(default=None)  # UTC date for now (D-061)
     archived: bool = Field(default=False)
+    # Deleted by the user (UX2-B, D-226): hidden at once, Undo clears it, and a few
+    # minutes later trash_service.purge_old deletes the row for real (its children go
+    # with it, the database's ondelete rules). Shown nowhere while set: every query
+    # that shows jobs goes through application_service.live().
+    deleted_at: dt.datetime | None = Field(
+        default=None, sa_column=datetime_column(nullable=True, index=True)
+    )
     # Next step set by hand (D-073). next_action_manual with no type means "done,
     # nothing until the status changes". A status change clears all four.
     next_action_type: str | None = Field(default=None, max_length=20)  # NEXT_ACTION_TYPES
@@ -217,6 +224,15 @@ class ApplicationEvent(SQLModel, table=True):
 
     created_at: dt.datetime = created_at_field()
     updated_at: dt.datetime = updated_at_field()
+
+
+def live(query):
+    """`query` without deleted applications (UX2-B, D-226). Every query that SHOWS jobs
+    uses it, so a deleted job is gone at once everywhere. Queries that keep links
+    whole for an Undo (a restored CV going back to its job, a unique Canva link)
+    leave it out on purpose and say so in a comment. It lives here, next to the
+    model, so every service can import it without import cycles."""
+    return query.where(col(Application.deleted_at).is_(None))
 
 
 DOC_TYPES = ("cv", "cover_letter")

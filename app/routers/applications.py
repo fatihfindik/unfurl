@@ -51,7 +51,7 @@ from app.services import (
     undo_service,
 )
 from app.services.auth_service import require_user
-from app.templating import is_htmx, templates
+from app.templating import is_htmx, set_flash, templates
 
 # Every page here needs a logged-in user; without one the visitor goes to /login.
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -437,6 +437,52 @@ def application_restore(
     )
 
 
+DELETE_UNDO_URL = "/applications/delete/undo"
+
+
+@router.post("/applications/delete/undo")
+@limiter.limit("60/minute")
+def application_delete_undo(
+    request: Request, session: DbSession, user: RequiredUser, data: SubmittedForm
+):
+    """Undo of a delete (toast): the job comes back exactly as it was (D-226)."""
+    note = undo_service.read_application_delete_token(user, str(data.get("token", "")))
+    if note is None:
+        return Response(status_code=204, headers=page_events(toast="Nothing to undo."))
+    try:
+        application_service.undo_delete_application(
+            session, user, note["application_id"], note["index"], note["deleted_at"]
+        )
+    except application_service.NothingToUndo:
+        return Response(status_code=204, headers=page_events(toast="Nothing to undo."))
+    return Response(status_code=204, headers=page_events(toast="Undone."))
+
+
+@router.post("/applications/{application_id}/delete")
+@limiter.limit("60/minute")
+def application_delete(
+    request: Request,
+    session: DbSession,
+    user: RequiredUser,
+    application_id: str,
+    data: SubmittedForm,
+):
+    """ "Delete" on a card, a row, the quick view or the detail page (UX2-B, D-226): no
+    confirm, a toast with Undo. From the detail page the board opens with the toast."""
+    application = application_service.get_owned_application(session, user, application_id)
+    company = application.company
+    index, stamp = application_service.delete_application(session, user, application)
+    token = undo_service.make_application_delete_token(user, application.id, index, stamp)
+    toast = f"Deleted {company}."
+    if data.get("from") == "detail":
+        set_flash(request, toast, DELETE_UNDO_URL, token)
+        return Response(status_code=204, headers={"HX-Redirect": "/"})
+    return Response(
+        status_code=204,
+        headers=page_events(toast=toast, undo_url=DELETE_UNDO_URL, undo_token=token),
+    )
+
+
 # --- Detail page (SPEC §6.7, M4b) --------------------------------------------------------
 
 
@@ -721,7 +767,9 @@ def review_comment(
     # The reviewed job must be the user's; the ticks then follow the job that uses the
     # copy now, if another one does (test-writer M15b).
     reviewed = application_service.get_owned_application(session, user, review.application_id)
-    application = application_service.job_using_canva(session, user, document) or reviewed
+    using = application_service.job_using_canva(session, user, document)
+    # A deleted job still holds its copy until it is purged, but it isn't shown (D-226).
+    application = using if using is not None and using.deleted_at is None else reviewed
     if application.archived:
         raise HTTPException(status_code=409)
     try:
@@ -1049,7 +1097,10 @@ def stage_delete_confirm(request: Request, session: DbSession, user: RequiredUse
         {
             "stage": stage,
             "others": others,
-            "card_count": len(stage_service.cards_in(session, user, stage.id)),
+            # Deleted cards move too but aren't counted: the user can't see them (D-226).
+            "card_count": sum(
+                card.deleted_at is None for card in stage_service.cards_in(session, user, stage.id)
+            ),
         },
     )
 

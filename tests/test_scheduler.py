@@ -60,7 +60,10 @@ def test_the_jobs_and_their_times():
         "purge_notifications",
         "purge_api_tokens",
         "purge_security_counters",
+        "purge_deleted",
     }
+    deleted = {field.name: str(field) for field in jobs["purge_deleted"].trigger.fields}
+    assert deleted["minute"] == "*"  # every minute (D-226)
     generate = {field.name: str(field) for field in jobs["generate_notifications"].trigger.fields}
     assert generate["minute"] == "*/15"  # :00, :15, :30, :45 (D-109)
     purge = jobs["purge_notifications"].trigger
@@ -207,6 +210,7 @@ def test_a_failing_purge_is_logged(engine, monkeypatch, caplog):
         "purge_notifications",
         "purge_api_tokens",
         "purge_security_counters",
+        "purge_deleted",
     ],
 )
 def test_jobs_use_the_app_database_by_default(monkeypatch, job):
@@ -222,11 +226,16 @@ def test_jobs_use_the_app_database_by_default(monkeypatch, job):
         def __exit__(self, *exc):
             return False
 
+        def commit(self):  # purge_deleted commits itself
+            pass
+
     monkeypatch.setattr(scheduler, "Session", FakeSession)
     monkeypatch.setattr(notification_service, "generate_due", lambda s, now: 0)
     monkeypatch.setattr(notification_service, "purge", lambda s, now: None)
     monkeypatch.setattr(token_service, "purge_dead", lambda s, now: 0)
     monkeypatch.setattr(scheduler.security, "purge_security_counters", lambda s, now: 0)
+    monkeypatch.setattr(scheduler.trash_service, "purge_old", lambda s: None)
+    monkeypatch.setattr(scheduler.trash_service, "purge_applications", lambda s: None)
 
     getattr(scheduler, job)()
 

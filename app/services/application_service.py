@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, col, delete, func, select
+from sqlmodel import Session, col, delete, func, select, update
 
 from app.models import (
     Application,
@@ -23,7 +23,7 @@ from app.models import (
     InterviewStage,
     User,
 )
-from app.models.application import BOARD_STATUSES, INTERVIEW_TYPES, NEXT_ACTION_TYPES
+from app.models.application import BOARD_STATUSES, INTERVIEW_TYPES, NEXT_ACTION_TYPES, live
 from app.models.base import as_utc, utcnow
 from app.services import (
     clock,
@@ -92,7 +92,10 @@ def get_owned_application(
         raise HTTPException(status_code=404) from None
     if not 0 < number <= MAX_ID:
         raise HTTPException(status_code=404)
-    query = select(Application).where(Application.id == number, Application.user_id == user.id)
+    # A deleted job is a 404 too (D-226): every page and request reached by its id.
+    query = live(
+        select(Application).where(Application.id == number, Application.user_id == user.id)
+    )
     if lock:
         # Undo reads, compares and writes: on Postgres the row stays locked until the
         # commit, so a change at the same moment waits (security review M4b, 2).
@@ -112,10 +115,12 @@ def column_of(
     A column is a status, and inside Interview also a stage (D-218): pass the card's
     `interview_stage_id` with "interview". Cards keep their place (`position`) per
     column, so each Interview stage is numbered on its own (D-063)."""
-    query = select(Application).where(
-        Application.user_id == user.id,
-        Application.status == status,
-        col(Application.archived).is_(False),
+    query = live(
+        select(Application).where(
+            Application.user_id == user.id,
+            Application.status == status,
+            col(Application.archived).is_(False),
+        )
     )
     if status == "interview":
         stage = Application.interview_stage_id
@@ -167,9 +172,11 @@ def _jobs(session: Session, user: User, filters: Filters) -> list[Application]:
     Source, work mode and status are filtered in SQL. The search text is compared in
     Python with search_key (D-067): SQLite's lower() only knows A-Z, and "istanbul"
     must find "İstanbul" in both databases. A user has at most 2,000 jobs."""
-    query = select(Application).where(
-        Application.user_id == user.id,
-        col(Application.status).in_(BOARD_STATUSES),
+    query = live(
+        select(Application).where(
+            Application.user_id == user.id,
+            col(Application.status).in_(BOARD_STATUSES),
+        )
     )
     if not filters.archived:
         query = query.where(col(Application.archived).is_(False))
@@ -256,13 +263,13 @@ def counts(session: Session, user: User) -> dict[str, int]:
     """How many jobs each status has, archived ones not counted (the summary cards:
     they always show the whole picture, whatever the filters)."""
     rows = session.exec(
-        select(Application.status, func.count())
-        .where(
-            Application.user_id == user.id,
-            col(Application.status).in_(BOARD_STATUSES),
-            col(Application.archived).is_(False),
-        )
-        .group_by(Application.status)
+        live(
+            select(Application.status, func.count()).where(
+                Application.user_id == user.id,
+                col(Application.status).in_(BOARD_STATUSES),
+                col(Application.archived).is_(False),
+            )
+        ).group_by(Application.status)
     )
     found = dict(rows.all())
     return {status: found.get(status, 0) for status in BOARD_STATUSES}
@@ -299,7 +306,7 @@ def listing(
 
 def has_any(session: Session, user: User) -> bool:
     """True if the user has saved at least one job (archived ones count)."""
-    first = session.exec(select(Application.id).where(Application.user_id == user.id)).first()
+    first = session.exec(live(select(Application.id).where(Application.user_id == user.id))).first()
     return first is not None
 
 
@@ -336,6 +343,8 @@ def create(
     The values were already checked by the form (app.schemas.application) or, from
     the extension, by app.schemas.ext_api (D-141). The source comes from the link,
     unless the caller says it came from AMS (the MCP server, D-224)."""
+    # Deleted jobs still count until they are gone for real (D-226), so their Undo
+    # never has to check the limit again.
     count = session.exec(
         select(func.count()).select_from(Application).where(Application.user_id == user.id)
     ).one()
@@ -376,10 +385,13 @@ def find_by_url(session: Session, user: User, url: str | None) -> Application | 
     canonical = canonical_url(url)
     if canonical is None:
         return None
+    # A deleted job is not "already saved" (D-226): the same link can be added again.
     return session.exec(
-        select(Application)
-        .where(Application.user_id == user.id, Application.canonical_url == canonical)
-        .order_by(col(Application.created_at).desc(), col(Application.id).desc())
+        live(
+            select(Application).where(
+                Application.user_id == user.id, Application.canonical_url == canonical
+            )
+        ).order_by(col(Application.created_at).desc(), col(Application.id).desc())
     ).first()
 
 
@@ -388,7 +400,7 @@ def find_same_job(session: Session, user: User, company: str, job_title: str) ->
     compared like the search (D-067: no accents, no capitals). For a job added
     without a link, which find_by_url can't check (D-224)."""
     keys = (search_key(company), search_key(job_title))
-    jobs = session.exec(select(Application).where(Application.user_id == user.id))
+    jobs = session.exec(live(select(Application).where(Application.user_id == user.id)))
     return [job for job in jobs if (search_key(job.company), search_key(job.job_title)) == keys]
 
 
@@ -838,6 +850,7 @@ def _undo_link(
             and document.application_id == application.id
         ):
             # Only back into the user's own application (defence in depth, review M8b).
+            # A deleted one counts too: its Undo brings it back with the link (D-226).
             old_owner = session.get(Application, previous) if previous is not None else None
             if previous is None or (old_owner is not None and old_owner.user_id == user.id):
                 document.application_id = previous
@@ -1211,7 +1224,8 @@ def place_is_free(application: Application, kind: str) -> bool:
 
 
 def job_using_canva(session: Session, user: User, document: ExternalDocument) -> Application | None:
-    """The user's application that uses this Canva copy now, or None."""
+    """The user's application that uses this Canva copy now, or None. A deleted one
+    too (D-226): it still holds the copy (unique link) until its Undo time is over."""
     field = getattr(Application, CANVA_FIELDS.get(document.kind, "canva_cv_id"))
     return session.exec(
         select(Application).where(Application.user_id == user.id, field == document.id)
@@ -1512,10 +1526,12 @@ def _jobs_on_board(session: Session, user: User) -> list[Application]:
     """The user's jobs on the board (not archived): the ones that can have a next step."""
     return list(
         session.exec(
-            select(Application).where(
-                Application.user_id == user.id,
-                col(Application.status).in_(BOARD_STATUSES),
-                col(Application.archived).is_(False),
+            live(
+                select(Application).where(
+                    Application.user_id == user.id,
+                    col(Application.status).in_(BOARD_STATUSES),
+                    col(Application.archived).is_(False),
+                )
             )
         )
     )
@@ -1677,12 +1693,88 @@ def restore(session: Session, user: User, application: Application) -> Applicati
     return event
 
 
+# --- Deleting, with Undo (UX2-B, D-226) ----------------------------------------------------
+
+
+def deleted_stamp(application: Application) -> str:
+    """When the job was deleted, as text for the Undo token."""
+    return as_utc(application.deleted_at).isoformat() if application.deleted_at else ""
+
+
+def delete_application(
+    session: Session, user: User, application: Application
+) -> tuple[int | None, str]:
+    """Delete a job: hidden at once everywhere (live()), its column closes the gap, and
+    a few minutes later trash_service.purge_old deletes it for real with everything that
+    belongs to it. Its CV, letter and Canva copies stay in Documents (D-226).
+    No timeline event: the timeline goes with the job. Returns (its place in the
+    column, None if archived; the deleted stamp) for the Undo token."""
+    index = None
+    if not application.archived:
+        column = column_of(session, user, application.status, application.interview_stage_id)
+        index = next((i for i, card in enumerate(column) if card.id == application.id), None)
+    application.deleted_at = utcnow()
+    session.add(application)
+    session.flush()
+    # Filtered by id too: whether the query already sees deleted_at depends on autoflush.
+    column = column_of(session, user, application.status, application.interview_stage_id)
+    _renumber([card for card in column if card.id != application.id])
+    session.commit()
+    session.refresh(application)
+    return index, deleted_stamp(application)
+
+
+def undo_delete_application(
+    session: Session, user: User, application_id: int, index: int | None, stamp: str
+) -> Application:
+    """Bring a deleted job back, exactly as it was: same column and place (archived ones
+    stay archived). Only this delete: the row must still carry the same deleted_at,
+    so two Undos at the same moment bring it back once (compare and set in one
+    UPDATE). NothingToUndo if it came back already or was deleted for real."""
+    try:
+        deleted_at = dt.datetime.fromisoformat(stamp)
+    except (TypeError, ValueError):
+        raise NothingToUndo from None
+    # Bound through the column's own type, so SQLite (naive text) and Postgres
+    # (timestamptz) compare the same moment.
+    result = session.exec(
+        update(Application)
+        .where(
+            Application.id == application_id,
+            Application.user_id == user.id,
+            Application.deleted_at == deleted_at,
+        )
+        .values(deleted_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        raise NothingToUndo
+    application = get_owned_application(session, user, application_id)
+    session.refresh(application)
+    if not application.archived:
+        stage_id = None
+        if application.status == "interview":
+            # Its stage may have been deleted since: then the leftmost one (D-218).
+            live_ids = {stage.id for stage in stage_service.stages(session, user)}
+            stage_id = application.interview_stage_id
+            if stage_id not in live_ids:
+                stage_id = stage_service.first_stage(session, user).id
+        _place(session, user, application, application.status, index or 0, stage_id)
+    session.add(application)
+    session.commit()
+    session.refresh(application)
+    return application
+
+
 def archived_count(session: Session, user: User) -> int:
     """How many jobs are archived ("Show archived (n)")."""
     return session.exec(
-        select(func.count())
-        .select_from(Application)
-        .where(Application.user_id == user.id, col(Application.archived).is_(True))
+        live(
+            select(func.count())
+            .select_from(Application)
+            .where(Application.user_id == user.id, col(Application.archived).is_(True))
+        )
     ).one()
 
 
@@ -1695,13 +1787,13 @@ def neighbours(
     if application.archived:
         siblings = list(
             session.exec(
-                select(Application.id)
-                .where(
-                    Application.user_id == user.id,
-                    Application.status == application.status,
-                    col(Application.archived).is_(True),
-                )
-                .order_by(col(Application.last_activity_at).desc(), col(Application.id).desc())
+                live(
+                    select(Application.id).where(
+                        Application.user_id == user.id,
+                        Application.status == application.status,
+                        col(Application.archived).is_(True),
+                    )
+                ).order_by(col(Application.last_activity_at).desc(), col(Application.id).desc())
             )
         )
     else:
@@ -1753,7 +1845,8 @@ def move_all_day_times(session: Session, user: User, old: str | None, new: str |
     (clock.is_start_of_day). 00:00 in Vienna is 02:00 in Istanbul, so after the change
     it would show a time and maybe another day. Such values move to 00:00 of the same
     day in the new zone. Values with a real time are moments and stay as they are.
-    Doesn't commit: the caller saves the new zone in the same transaction."""
+    Doesn't commit: the caller saves the new zone in the same transaction. Deleted
+    jobs move too, so their times are right if their Undo brings them back (D-226)."""
     jobs = session.exec(
         select(Application).where(
             Application.user_id == user.id,
