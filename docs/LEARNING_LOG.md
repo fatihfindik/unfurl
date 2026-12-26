@@ -887,3 +887,11 @@
 - Compare and set: Undo is one `UPDATE … WHERE deleted_at = <the time in the token>`. The row count says whether it worked, so two clicks at the same moment, or an old token after a newer delete, can't bring it back twice.
 - Name clashes are silent: a service function called `delete` would have shadowed SQLModel's `delete()` used three times in the same module. Pick specific names (`delete_application`).
 - Manual testing finds what tests miss: the quick view reloaded itself after its job was deleted, got a 404, and the generic error toast covered "Deleted …". Cancelling that one request (`htmx:beforeRequest` + `preventDefault`) fixed it.
+
+## UX3-A — Reorder tasks inside a day (2026-12-26, log written by Claude)
+
+- Look at what already exists before planning: day-to-day dragging, SortableJS and a `sort_order` column were all there from UX1-C and M10, so the work needed no migration and no new package.
+- Say *where* by naming a neighbour, not by a number. "Before task 42" stays true when a goal filter hides some tasks or job steps sit above the tasks; "index 2" on the screen does not. The plan-reviewer caught this before any code was written.
+- Number only the days that change: a move renumbers the source and the target day (0, 1, 2…), and done, deleted and archived tasks are left out of the numbering.
+- Undo with "still as I left it": the token remembers the task behind it before and after the move, and Undo refuses when that has changed, so it can't write over a later reorder. Old tokens (no places) keep working with the old behaviour.
+- A synthetic drag needs steps: one jump from A to B never starts Sortable's drag; `pointerdown`, many small `pointermove`s and `pointerup` do. And an element off the screen has no `elementFromPoint`, so scroll it into view first.
