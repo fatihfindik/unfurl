@@ -437,3 +437,28 @@ def test_a_reschedule_token_of_another_user_or_kind_does_nothing(auth_client, se
         assert events(undone)["toast"]["message"] == "Nothing to undo."
     session.refresh(moved)
     assert moved.due_date == dt.date(2026, 12, 5)
+
+
+# --- the order inside a day (UX3-A, D-227) ---------------------------------------------------
+
+
+def test_the_week_shows_job_steps_then_open_tasks_in_order_then_done_ones(
+    auth_client, session, user
+):
+    sql = goal(session, user)
+    a, b, c = (task(session, user, sql, name, TODAY) for name in ("Alpha", "Bravo", "Charlie"))
+    task(session, user, sql, "Finished", TODAY, done=True)
+    learning.move_task(session, user, c, TODAY, a.id)  # Charlie Alpha Bravo
+    job(session, user, "Adyen", status="interview", interview_at=clock.to_utc(TODAY, dt.time(14)))
+
+    html = calendar(auth_client, cal="week", date="2026-12-03").text
+    day = html.split('data-day-list="2026-12-03"')[1].split("</section>")[0]
+
+    order = [day.index(word) for word in ("Adyen", ">Charlie<", ">Alpha<", ">Bravo<", "Finished")]
+    assert order == sorted(order)
+    assert day.count("data-draggable") == 3  # only the open tasks can be dragged
+    assert b.id is not None
+
+
+def test_the_page_tells_how_to_reorder(auth_client):
+    assert "or up and down to reorder" in calendar(auth_client, cal="week").text

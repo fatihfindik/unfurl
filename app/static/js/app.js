@@ -588,6 +588,24 @@ document.addEventListener("click", (event) => {
   day.querySelector("[data-day-link]")?.click();
 });
 
+// A task was dropped on a day (UX3-A, D-227): another day or another place in the
+// same day. The server gets the day and "before this task": the next open task chip
+// after the dropped one, or nothing for the end of the day. A number on the screen
+// would be wrong with a goal filter (it hides tasks) and next to job steps, but a task
+// id is always the same. Done chips and job steps aren't draggable, so never picked.
+function calendarDrop(event) {
+  const task = event.item.dataset.task;
+  const day = event.to.dataset.dayList;
+  if (!/^\d+$/.test(task) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+  let next = event.item.nextElementSibling;
+  while (next && !next.hasAttribute("data-draggable")) next = next.nextElementSibling;
+  htmx.ajax("POST", `/learning/tasks/${task}/reschedule`, {
+    source: event.to,
+    swap: "none",
+    values: { due_date: day, before: next ? next.dataset.task : "" },
+  });
+}
+
 function initCalendar(root) {
   root.querySelectorAll("[data-day-list]").forEach((list) => {
     if (list.dataset.sortReady) return;
@@ -595,7 +613,6 @@ function initCalendar(root) {
     Sortable.create(list, {
       group: "calendar",
       draggable: "[data-draggable]",
-      sort: false,
       // Mouse events instead of the browser's own drag: a chip is small text, and a
       // native drag started on text becomes a text selection (manual test, UX1-C).
       forceFallback: true,
@@ -604,6 +621,11 @@ function initCalendar(root) {
       ghostClass: "opacity-40",
       delay: 150,
       delayOnTouchOnly: true,
+      // Job steps and done chips stay where they are: an open task can't be placed
+      // on them. The empty part of a day (the list itself) is fine.
+      onMove(event) {
+        return event.related === event.to || event.related.hasAttribute("data-draggable");
+      },
       // A drop can end in a click on the day; the click must not also choose that day.
       onStart() {
         calendarDragging = true;
@@ -613,16 +635,8 @@ function initCalendar(root) {
           calendarDragging = false;
         }, 0);
       },
-      onAdd(event) {
-        const task = event.item.dataset.task;
-        const day = event.to.dataset.dayList;
-        if (!/^\d+$/.test(task) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-        htmx.ajax("POST", `/learning/tasks/${task}/reschedule`, {
-          source: event.to,
-          swap: "none",
-          values: { due_date: day },
-        });
-      },
+      onAdd: calendarDrop,
+      onUpdate: calendarDrop,
     });
   });
 }
