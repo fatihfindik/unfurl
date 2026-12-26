@@ -34,7 +34,7 @@ The clickable prototype in `docs/prototype/` is the design reference for layout,
 - Personal instance (Fatih's real data, D-155): `scripts/start_personal.sh` on http://127.0.0.1:8100 (it creates the external volumes, D-190); backup `scripts/backup_personal.sh`, restore `scripts/restore_personal.sh`. Never test against it: test copies use `UNFURL_PROJECT`/`UNFURL_PORT`/`UNFURL_ENV_FILE` and are removed with `scripts/remove_test_copy.sh <project>`. Never `docker volume rm`/`prune` its volumes.
 
 ## Milestone status
-The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a → M8b → M9a → M13d → M14a → M14b; no deploy for now (D-155). Next: to be picked with Fatih (UX2 done: quick view panel, application delete; plan `docs/plans/UX2.md`).
+The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a → M8b → M9a → M13d → M14a → M14b; no deploy for now (D-155). Next: UX3-A (calendar reorder; plan `docs/plans/UX3.md`, #163), then to be picked with Fatih (UX2 done: quick view panel, application delete).
 - [x] M0 Project skeleton
 - [x] M1a Authentication: session core, CSRF, redirects, entitlements
 - [x] M1b Authentication: email verification, password reset, login lockout
@@ -72,5 +72,6 @@ The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a 
 - [x] UX1-C Calendar view in the Learning plan (D-219)
 - [x] UX2-A Quick view panel on the board (D-225)
 - [x] UX2-B Delete an application (D-226)
+- [ ] UX3-A Reorder tasks inside a day in the Learning calendar (D-227)
 
 Update this checklist when a milestone is done.
