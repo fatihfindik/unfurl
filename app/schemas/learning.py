@@ -168,6 +168,17 @@ def check_task_date(value) -> dt.date:
     return _date(value, low, years_ahead(today, TASK_YEARS), message)
 
 
+def check_before(value) -> int | None:
+    """The task a dragged task is dropped before (UX3-A, D-227): empty means the end of
+    the day, otherwise a task id. Whether it is on that day is checked by the service."""
+    if value is None or str(value).strip() == "":
+        return None
+    text = str(value).strip()
+    if not (text.isascii() and text.isdigit() and len(text) <= 10 and 0 < int(text) <= 2**31 - 1):
+        raise ValueError("That place isn't valid.")
+    return int(text)
+
+
 def check_rest_days(days: list[str]) -> list[str]:
     """Rest days from the checkboxes (D-090): known days only, at most six."""
     if any(day not in WEEKDAYS for day in days):

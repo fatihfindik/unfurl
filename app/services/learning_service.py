@@ -236,10 +236,11 @@ def calendar_days(
     tasks: list[LearningTask], start: dt.date, end: dt.date
 ) -> dict[dt.date, list[LearningTask]]:
     """Every day from `start` to `end` with its tasks (UX1-C, D-219): open ones first,
-    then done ones, each in the order they were added. Days without tasks are there
-    too, with an empty list, so the calendar can draw every cell."""
+    then done ones, each in the day's order (`sort_order`, then the order they were
+    added; D-227). Days without tasks are there too, with an empty list, so the
+    calendar can draw every cell."""
     days = {start + dt.timedelta(days=n): [] for n in range((end - start).days + 1)}
-    for task in sorted(tasks, key=lambda task: (task.done, task.id or 0)):
+    for task in sorted(tasks, key=lambda task: (task.done, task.sort_order, task.id or 0)):
         if task.due_date in days:
             days[task.due_date].append(task)
     return days
@@ -477,6 +478,7 @@ def add_task(
         due_date=due_date,
         estimated_minutes=minutes,
         url=url,
+        sort_order=next_sort_order(session, user, due_date),  # the end of its day (D-227)
     )
     session.add(task)
     session.commit()
@@ -521,6 +523,8 @@ def apply_done(session: Session, user: User, task: LearningTask, done: bool) -> 
         if resource is not None and resource.units_done < (resource.units_total or 0):
             resource.units_done += 1
     else:
+        # Asked before the task is open again, so it isn't counted: the end of its day.
+        task.sort_order = next_sort_order(session, user, task.due_date)
         task.done, task.done_at = False, None
         for log in session.exec(
             select(StudyLog).where(StudyLog.user_id == user.id, StudyLog.task_id == task.id)
@@ -558,8 +562,80 @@ def set_rest_days(session: Session, user: User, days: list[str]) -> Notification
 
 
 def reschedule(session: Session, user: User, task: LearningTask, due_date: dt.date) -> None:
-    """A new date for an open task (the route refuses done ones)."""
+    """A new date for an open task (the route refuses done ones). It goes to the end
+    of the new day (D-227)."""
+    if due_date != task.due_date:
+        task.sort_order = next_sort_order(session, user, due_date)
     task.due_date = due_date
+    session.add(task)
+    session.commit()
+
+
+# --- The order inside a day (UX3-A, D-227) -------------------------------------------------
+# A day's open tasks are numbered 0, 1, 2… in `sort_order`. Done tasks are not part of
+# the order: the calendar shows them after the open ones.
+
+
+def day_open_tasks(session: Session, user: User, day: dt.date) -> list[LearningTask]:
+    """The live, open tasks of one day in their order (same filters as every view)."""
+    query = (
+        live_tasks_query(user)
+        .where(LearningTask.due_date == day, col(LearningTask.done).is_(False))
+        .order_by(col(LearningTask.sort_order), col(LearningTask.id))
+    )
+    return list(session.exec(query))
+
+
+def next_sort_order(session: Session, user: User, day: dt.date) -> int:
+    """The number that puts a task at the end of `day`."""
+    tasks = day_open_tasks(session, user, day)
+    return max((task.sort_order for task in tasks), default=-1) + 1
+
+
+def task_after(session: Session, user: User, task: LearningTask) -> int:
+    """The id of the open task right behind `task` in its day, 0 if it is the last
+    (or not an open task). Undo uses it to remember a place."""
+    tasks = day_open_tasks(session, user, task.due_date)
+    ids = [other.id for other in tasks]
+    if task.id not in ids:
+        return 0
+    position = ids.index(task.id) + 1
+    return ids[position] if position < len(ids) else 0
+
+
+def _number(session: Session, tasks: list[LearningTask]) -> None:
+    for number, task in enumerate(tasks):
+        if task.sort_order != number:
+            task.sort_order = number
+            session.add(task)
+
+
+def move_task(
+    session: Session,
+    user: User,
+    task: LearningTask,
+    due_date: dt.date,
+    before_id: int | None = None,
+) -> None:
+    """Put an open task on `due_date` right before the open task `before_id` of that
+    day. Without `before_id`, or when it isn't an open task of that day (it moved or
+    was deleted since the page was drawn), the task goes to the end. Only the days that
+    change are numbered again. The goal filter of the calendar never matters: the
+    place is given by a task, not by a number on the screen."""
+    old_day = task.due_date
+    target = [other for other in day_open_tasks(session, user, due_date) if other.id != task.id]
+    old_rest = (
+        [other for other in day_open_tasks(session, user, old_day) if other.id != task.id]
+        if old_day != due_date
+        else None
+    )
+    ids = [other.id for other in target]
+    index = ids.index(before_id) if before_id in ids else len(target)
+    target.insert(index, task)
+    task.due_date = due_date
+    _number(session, target)
+    if old_rest is not None:
+        _number(session, old_rest)
     session.add(task)
     session.commit()
 
@@ -570,7 +646,10 @@ def reschedule(session: Session, user: User, task: LearningTask, due_date: dt.da
 def update_task(
     session: Session, user: User, task: LearningTask, *, title: str, due_date: dt.date, minutes: int
 ) -> None:
-    """Title, date and duration of an open task (the route sends done ones elsewhere)."""
+    """Title, date and duration of an open task (the route sends done ones elsewhere).
+    A new date puts it at the end of that day (D-227)."""
+    if due_date != task.due_date:
+        task.sort_order = next_sort_order(session, user, due_date)
     task.title, task.due_date, task.estimated_minutes = title, due_date, minutes
     session.add(task)
     session.commit()

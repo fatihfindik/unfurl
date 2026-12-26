@@ -25,6 +25,7 @@ from app.schemas.learning import (
     GoalForm,
     TaskEditForm,
     TaskForm,
+    check_before,
     check_rest_days,
     check_task_date,
 )
@@ -623,15 +624,29 @@ def task_reschedule(
         due_date = check_task_date(data.get("due_date") or None)
     except ValueError as exc:
         return Response(status_code=204, headers=page_events(toast=str(exc)))
+    try:
+        before = check_before(data.get("before"))
+    except ValueError as exc:
+        return Response(status_code=204, headers=page_events(toast=str(exc)))
     old = task.due_date
-    if due_date == old:  # dropped on its own day
+    if due_date == old and "before" not in data:
+        # The menu's Reschedule to the same day: nothing to do.
         return Response(
             status_code=204, headers={"HX-Trigger": json.dumps({"learning-changed": True})}
         )
-    learning.reschedule(session, user, task, due_date)
-    toast = f"Moved to {day_text(due_date, clock.today())}."
+    # Where the task is now, for Undo and to see if a drop changed anything (UX3-A, D-227).
+    old_after = learning.task_after(session, user, task)
+    learning.move_task(session, user, task, due_date, before)
+    new_after = learning.task_after(session, user, task)
+    if due_date == old and new_after == old_after:  # dropped back where it was
+        return Response(
+            status_code=204, headers={"HX-Trigger": json.dumps({"learning-changed": True})}
+        )
+    toast = "Order saved." if due_date == old else f"Moved to {day_text(due_date, clock.today())}."
     # Undo (UX1-C, D-219): from the menu's Reschedule and from dragging on the calendar.
-    token = undo_service.make_reschedule_token(user, task.id, old.isoformat(), due_date.isoformat())
+    token = undo_service.make_reschedule_token(
+        user, task.id, old.isoformat(), due_date.isoformat(), old_after, new_after
+    )
     return Response(
         status_code=204,
         headers=page_events(toast=toast, undo_url=RESCHEDULE_UNDO_URL, undo_token=token),
@@ -649,7 +664,7 @@ def reschedule_undo(request: Request, session: DbSession, user: RequiredUser, da
     found = undo_service.read_reschedule_token(user, str(data.get("token", "")))
     message = "Nothing to undo."
     if found is not None:
-        task_id, old, new = found
+        task_id, old, new, old_after, new_after = found
         task = session.exec(
             learning.live_tasks_query(user).where(LearningTask.id == task_id)
         ).first()
@@ -657,8 +672,16 @@ def reschedule_undo(request: Request, session: DbSession, user: RequiredUser, da
             old_day, new_day = dt.date.fromisoformat(old), dt.date.fromisoformat(new)
         except ValueError:
             task = None
-        if task is not None and not task.done and task.due_date == new_day:
-            learning.reschedule(session, user, task, old_day)
+        # Only while the task is still where the move put it: a later move of it (even
+        # inside the same day) must not be written over.
+        placed = task is not None and (
+            new_after is None or learning.task_after(session, user, task) == new_after
+        )
+        if task is not None and not task.done and task.due_date == new_day and placed:
+            if old_after is None:  # a token from before UX3-A: the end of the old day
+                learning.reschedule(session, user, task, old_day)
+            else:
+                learning.move_task(session, user, task, old_day, old_after or None)
             message = "Undone."
     return Response(status_code=204, headers=page_events(toast=message))
 

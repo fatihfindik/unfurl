@@ -7,8 +7,9 @@
     ("Job steps") are shown for context: grey and dashed, and not draggable.
 
     Drag and drop (app.js, initCalendar): every day's chip list (data-day-list) takes
-    an open task (data-draggable); dropping it sends the menu's Reschedule request,
-    with Undo. Done tasks and job steps stay where they are.
+    an open task (data-draggable); dropping it sends the menu's Reschedule request
+    with the task it was dropped before (UX3-A, D-227: the day's order), with Undo.
+    Done tasks and job steps stay where they are.
     Context: calendar (app/routers/learning.py calendar_context), view, goal_*. -#}
 {% from "components/icons.html" import icon %}
 {% from "learning/_parts.html" import goal_badge_classes, goal_dot_classes, task_item, done_item %}
@@ -106,6 +107,6 @@
     {%- else %}
       <p class="m-0 text-sm text-text-3">Nothing planned.</p>
     {%- endif %}
-    <p class="m-0 pt-1 text-xs text-text-3">Choose a day to see its tasks. Drag a task to another day to move it.</p>
+    <p class="m-0 pt-1 text-xs text-text-3">Choose a day to see its tasks. Drag a task to another day to move it, or up and down to reorder.</p>
   </div>
 </div>

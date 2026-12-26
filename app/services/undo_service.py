@@ -228,14 +228,35 @@ def _reschedule_serializer() -> URLSafeTimedSerializer:
     )
 
 
-def make_reschedule_token(user: User, task_id: int, old: str, new: str) -> str:
+def make_reschedule_token(
+    user: User,
+    task_id: int,
+    old: str,
+    new: str,
+    old_after: int | None = None,
+    new_after: int | None = None,
+) -> str:
     """The task and its date before and after the move (ISO dates). Undo puts the old
-    date back only while the task still has the new one."""
-    return _reschedule_serializer().dumps({"u": user.id, "t": task_id, "o": old, "n": new})
+    date back only while the task still has the new one. `old_after` and `new_after`
+    (UX3-A, D-227) are the ids of the task behind it before and after the move (0 =
+    it was last): Undo restores the old place and refuses when the task has been
+    placed again since."""
+    data = {"u": user.id, "t": task_id, "o": old, "n": new}
+    if old_after is not None and new_after is not None:
+        data.update({"ob": old_after, "nb": new_after})
+    return _reschedule_serializer().dumps(data)
 
 
-def read_reschedule_token(user: User, token: str) -> tuple[int, str, str] | None:
-    """(task id, old date, new date) of a reschedule token of `user`, or None."""
+def _task_id(value, *, allow_zero: bool = False) -> bool:
+    low = 0 if allow_zero else 1
+    return type(value) is int and low <= value <= 2**31 - 1
+
+
+def read_reschedule_token(
+    user: User, token: str
+) -> tuple[int, str, str, int | None, int | None] | None:
+    """(task id, old date, new date, old_after, new_after) of a reschedule token of
+    `user`, or None. The last two are None in a token made before UX3-A."""
     if not token or len(token) > TOKEN_MAX_LENGTH:
         return None
     try:
@@ -245,11 +266,16 @@ def read_reschedule_token(user: User, token: str) -> tuple[int, str, str] | None
     if not isinstance(data, dict) or data.get("u") != user.id:
         return None
     task_id, old, new = data.get("t"), data.get("o"), data.get("n")
-    if type(task_id) is not int or not 0 < task_id <= 2**31 - 1:
+    if not _task_id(task_id):
         return None
     if not (isinstance(old, str) and isinstance(new, str) and len(old) == len(new) == 10):
         return None
-    return task_id, old, new
+    old_after, new_after = data.get("ob"), data.get("nb")
+    if old_after is None and new_after is None:
+        return task_id, old, new, None, None
+    if not (_task_id(old_after, allow_zero=True) and _task_id(new_after, allow_zero=True)):
+        return None
+    return task_id, old, new, old_after, new_after
 
 
 # --- Deleting an application (UX2-B, D-226). Its own salt again.
