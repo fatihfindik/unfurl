@@ -73,5 +73,6 @@ The MVP ships without AI (D-150): items marked V2 are not built now. Order: M8a 
 - [x] UX2-A Quick view panel on the board (D-225)
 - [x] UX2-B Delete an application (D-226)
 - [x] UX3-A Reorder tasks inside a day in the Learning calendar (D-227)
+- [ ] UX3-B Compact task chips in the Learning calendar Week view (D-228)
 
 Update this checklist when a milestone is done.
