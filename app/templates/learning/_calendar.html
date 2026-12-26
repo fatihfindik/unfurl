@@ -15,12 +15,16 @@
 {% from "learning/_parts.html" import goal_badge_classes, goal_dot_classes, task_item, done_item %}
 {%- set c = calendar %}
 
-{#- One thing on a day: a task (goal color) or a job's next step (grey, dashed). -#}
+{#- One thing on a day: a task (goal color) or a job's next step (grey, dashed).
+    A task title is one line in Month and at most 2 lines in Week (UX3-B, D-228): longer is
+    cut with "…" (line-clamp-2; no hyphens-auto, it split words in the narrow columns).
+    The full title is in the tooltip and in the chosen day's list. In Week (wrap) the dot sits
+    at the first line (items-start); Month and the job steps keep it centred. -#}
 {% macro chip(item, wrap=False) -%}
   {%- if item.kind == "task" %}
     <span data-task="{{ item.id }}"{% if not item.done %} data-draggable{% endif %} title="{{ item.title }}"
-          class="flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] leading-tight {{ goal_badge_classes[item.color] }}{{ ' line-through opacity-60' if item.done }}{{ ' cursor-grab' if not item.done }}{{ '' if wrap else ' truncate' }}">
-      <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full {{ goal_dot_classes[item.color] }}"></span><span class="{{ 'min-w-0 break-words hyphens-auto' if wrap else 'truncate' }}">{{ item.title }}</span>
+          class="flex min-w-0 {{ 'items-start' if wrap else 'items-center' }} gap-1 rounded px-1.5 py-0.5 text-[11px] leading-tight {{ goal_badge_classes[item.color] }}{{ ' line-through opacity-60' if item.done }}{{ ' cursor-grab' if not item.done }}{{ '' if wrap else ' truncate' }}">
+      <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full {{ goal_dot_classes[item.color] }}{{ ' mt-[4px]' if wrap }}"></span><span class="{{ 'min-w-0 line-clamp-2 break-words' if wrap else 'truncate' }}">{{ item.title }}</span>
     </span>
   {%- else %}
     {#- Only the icon (briefcase: interview, flag: other steps; 12px and never shrunk, so

@@ -1284,3 +1284,11 @@ Kaynak: `docs/plans/M15.md`, prototip (https://claude.ai/artifact/CBJA6mGR8ZXAPc
 - **Yeni görev günün sonuna:** `add_task` ve geri açılan görev günün en büyük `sort_order`'ından sonra gelir; yoksa yeniden numaralanmış günde ikinci sıraya düşerdi. MCP ve change-set yolları numarayı yeniden vermez (kabul edilen sınırlama: sadece görünüm sırası).
 - **SortableJS:** projede zaten var (D-219); yeni bağımlılık yok, `forceFallback` ve `delay` kalır.
 - **Alternatifler:** ok butonları (Fatih istemedi); sıra numarası (`position`) göndermek (filtre ve Job step'te yanlış yere düşer); sıralamayı hedef filtresi açıkken kapatmak (gerek kalmadı); ayrı bir `day_position` kolonu (migration; `sort_order` zaten bu iş için var).
+
+### D-228 · Takvimde kompakt görev çipleri (UX3-B)
+- **Karar (Fatih, 2026-12-26; UX3-A prototipindeki "compact cards" fikri):** Learning takviminde Week görünümündeki görev çipi en fazla 2 satır gösterir, uzun başlık "…" ile kesilir. Tam başlık çipin `title` tooltip'inde ve gün seçilince altta açılan listede durur. Month (zaten tek satır), Job step çipleri ve telefondaki düzen değişmez.
+- **Neden:** Week'te yedi dar sütun var; sınırsız satıra sarılan başlık çipi uzun ve ince bir bloğa çeviriyor, üç görevli gün sütunu dolduruyor.
+- **Ayar yok:** prototipteki kutu karşılaştırmak içindi. Kalıcı bir kutu için bir tercih saklamak gerekir (kolon ya da localStorage); kimsenin kapatmayacağı bir şey için değmez. Tek kural, herkes için aynı.
+- **Uygulama:** sadece şablon (`_calendar.html`, `chip` makrosunun Week kolu): başlıkta `line-clamp-2`, `hyphens-auto` bilerek yok, ikon ilk satırla hizalı. Python, migration ve bağımlılık yok. `app.css` git'te takip edilmez; `scripts/build_css.sh` ile üretilir.
+- **Risk ve yedek plan:** sadece sonunda ayrılan başlıklar ("Week 3 – part 1 / part 2") 2 satırdan sonra ayırt edilemez. Tooltip ve gün listesi bunu karşılar; yetmezse sınır tek sınıfla 3 satıra çıkar. Dokunmatik ekranda hover yok; orada güne dokunmak tam satırları açar.
+- **Alternatifler:** Week/Month gibi bir "kompakt" anahtarı (kalıcı tercih gerektirir); sınırsız sarma (bugünkü sorun); sütunları genişletmek (7 gün sığmaz).
