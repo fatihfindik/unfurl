@@ -475,13 +475,15 @@ def _chip(html: str, day: str, title: str) -> str:
     return cell.split("<span data-task=")[1].split("\n    </span>")[0]
 
 
-def test_a_week_task_chip_is_cut_to_two_lines_and_keeps_the_full_title(auth_client, session, user):
+def test_a_week_task_chip_is_cut_to_three_lines_and_keeps_the_full_title(
+    auth_client, session, user
+):
     task(session, user, goal(session, user), LONG, TODAY)
 
     html = calendar(auth_client, cal="week", date="2026-12-03").text
     chip = _chip(html, "2026-12-03", LONG)
 
-    assert 'class="min-w-0 line-clamp-2 break-words">' + LONG + "</span>" in chip
+    assert 'class="min-w-0 line-clamp-3 break-words">' + LONG + "</span>" in chip
     assert f'title="{LONG}"' in chip  # the tooltip still has the whole title
     assert "data-draggable" in chip  # still the drag handle
     assert "items-start" in chip  # the dot sits at the first line
@@ -507,5 +509,5 @@ def test_a_done_week_task_chip_is_still_struck_through_and_not_draggable(
     chip = _chip(html, "2026-12-03", LONG)
 
     assert "line-through" in chip
-    assert "line-clamp-2" in chip
+    assert "line-clamp-3" in chip
     assert "data-draggable" not in chip

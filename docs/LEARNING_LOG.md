@@ -898,7 +898,7 @@
 
 ## UX3-B — Compact task chips in the calendar (2026-12-26, log written by Claude)
 
-- `line-clamp-2` cuts a text to N lines with "…". It is one Tailwind class, but Tailwind only builds a class it finds in a template, and `app.css` is built, not committed: after adding the class, run `scripts/build_css.sh` before looking at the page.
+- `line-clamp-3` cuts a text to N lines with "…". It is one Tailwind class, but Tailwind only builds a class it finds in a template, and `app.css` is built, not committed: after adding the class, run `scripts/build_css.sh` before looking at the page.
 - One macro, two views: `chip` draws the Month and the Week chip, so a style change must depend on `wrap`. Putting `items-start` on the shared class would have moved Month's one-line chips too; the plan-reviewer caught it before any code.
 - A tooltip (`title`) does not exist on a phone, so the full text needs a second place: here the chosen day's list below the calendar. A small rule that is the same for everyone beat a "compact" switch, which would need a stored setting.
 - Measure, don't guess: in the browser, `scrollHeight > clientHeight` on the title span tells whether the text was really cut, and `getComputedStyle(...).webkitLineClamp` shows the class is live.
