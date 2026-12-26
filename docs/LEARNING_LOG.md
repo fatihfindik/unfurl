@@ -895,3 +895,10 @@
 - Number only the days that change: a move renumbers the source and the target day (0, 1, 2…), and done, deleted and archived tasks are left out of the numbering.
 - Undo with "still as I left it": the token remembers the task behind it before and after the move, and Undo refuses when that has changed, so it can't write over a later reorder. Old tokens (no places) keep working with the old behaviour.
 - A synthetic drag needs steps: one jump from A to B never starts Sortable's drag; `pointerdown`, many small `pointermove`s and `pointerup` do. And an element off the screen has no `elementFromPoint`, so scroll it into view first.
+
+## UX3-B — Compact task chips in the calendar (2026-12-26, log written by Claude)
+
+- `line-clamp-2` cuts a text to N lines with "…". It is one Tailwind class, but Tailwind only builds a class it finds in a template, and `app.css` is built, not committed: after adding the class, run `scripts/build_css.sh` before looking at the page.
+- One macro, two views: `chip` draws the Month and the Week chip, so a style change must depend on `wrap`. Putting `items-start` on the shared class would have moved Month's one-line chips too; the plan-reviewer caught it before any code.
+- A tooltip (`title`) does not exist on a phone, so the full text needs a second place: here the chosen day's list below the calendar. A small rule that is the same for everyone beat a "compact" switch, which would need a stored setting.
+- Measure, don't guess: in the browser, `scrollHeight > clientHeight` on the title span tells whether the text was really cut, and `getComputedStyle(...).webkitLineClamp` shows the class is live.
